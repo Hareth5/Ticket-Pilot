@@ -12,7 +12,7 @@ class TicketMessage(Base):
     __tablename__ = "ticket_messages"
 
     id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
-    ticket_id: Mapped[UUID] = mapped_column(ForeignKey("tickets.id"), nullable=False)
+    ticket_id: Mapped[UUID] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False)
     author_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     is_internal_note: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

@@ -12,7 +12,7 @@ class TicketEvent(Base):
     __tablename__ = "ticket_events"
 
     id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
-    ticket_id: Mapped[UUID] = mapped_column(ForeignKey("tickets.id"), nullable=False)
+    ticket_id: Mapped[UUID] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False)
     actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     event_type: Mapped[str] = mapped_column(String(50), nullable=False)
     old_value: Mapped[dict | list | str | int | bool | None] = mapped_column(JSON, nullable=True)

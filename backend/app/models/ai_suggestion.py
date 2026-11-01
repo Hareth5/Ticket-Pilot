@@ -22,4 +22,4 @@ class AISuggestion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
     ticket: Mapped["Ticket"] = relationship(back_populates="ai_suggestions")
-    feedback: Mapped[list["AIFeedback"]] = relationship(back_populates="suggestion")
+    feedback: Mapped[list["AIFeedback"]] = relationship(back_populates="suggestion", cascade="all, delete-orphan", passive_deletes=True)
