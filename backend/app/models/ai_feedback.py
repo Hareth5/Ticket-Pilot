@@ -24,6 +24,7 @@ class AIFeedback(Base):
     agent_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
     decision: Mapped[TicketDecision] = mapped_column(SQLEnum(TicketDecision, name="ticket_ai_decision", values_callable=lambda enum: [member.value for member in enum]), nullable=False)
     final_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # NULL corrections mean the agent did not provide a replacement value.
     corrected_category_id: Mapped[UUID | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
     corrected_priority: Mapped[TicketPriority | None] = mapped_column(SQLEnum(TicketPriority, name="ticket_priority", values_callable=lambda enum: [member.value for member in enum]), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)

@@ -22,6 +22,7 @@ class KBArticle(Base):
 
     category: Mapped["Category"] = relationship(back_populates="kb_articles")
     creator: Mapped["User"] = relationship(back_populates="kb_articles")
+    # Chunks belong to one article and are removed when that article is deleted.
     chunks: Mapped[list["KBChunk"]] = relationship(
         back_populates="article", cascade="all, delete-orphan", passive_deletes=True
     )

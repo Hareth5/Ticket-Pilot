@@ -14,6 +14,7 @@ class Category(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Routing uses the category's team to decide which queue receives a ticket.
     team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.id"), nullable=False)
 
     team: Mapped["Team"] = relationship(back_populates="categories")

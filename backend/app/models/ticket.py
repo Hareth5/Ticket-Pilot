@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+# PostgreSQL assigns readable ticket numbers separately from the UUID identifier.
 ticket_number_sequence = Sequence("tickets_number_seq", metadata=Base.metadata)
 
 
@@ -47,6 +48,7 @@ class Ticket(Base):
         server_default=ticket_number_sequence.next_value(), unique=True, nullable=False
     )
     customer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    # NULL means the ticket has not been assigned to an agent yet.
     assigned_agent_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.id"), nullable=False)
     category_id: Mapped[UUID | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
@@ -54,6 +56,7 @@ class Ticket(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[TicketStatus] = mapped_column(SQLEnum(TicketStatus, name="ticket_status", values_callable=lambda enum: [member.value for member in enum]), nullable=False)
     priority: Mapped[TicketPriority] = mapped_column(SQLEnum(TicketPriority, name="ticket_priority", values_callable=lambda enum: [member.value for member in enum]), nullable=False)
+    # AI results stay NULL until available; unknown sentiment is not "neutral".
     sentiment: Mapped[TicketSentiment | None] = mapped_column(SQLEnum(TicketSentiment, name="ticket_sentiment", values_callable=lambda enum: [member.value for member in enum]), nullable=True)
     ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     ai_status: Mapped[TicketAIStatus] = mapped_column(SQLEnum(TicketAIStatus, name="ticket_ai_status", values_callable=lambda enum: [member.value for member in enum]), default=TicketAIStatus.PENDING, nullable=False)
@@ -65,6 +68,9 @@ class Ticket(Base):
     assigned_agent: Mapped["User | None"] = relationship(back_populates="assigned_tickets", foreign_keys=[assigned_agent_id])
     team: Mapped["Team"] = relationship(back_populates="tickets")
     category: Mapped["Category | None"] = relationship(back_populates="tickets")
+    # delete-orphan removes detached children; passive_deletes lets PostgreSQL
+    # cascade ticket deletion without first loading every child into Python.
     messages: Mapped[list["TicketMessage"]] = relationship(back_populates="ticket", cascade="all, delete-orphan", passive_deletes=True)
     events: Mapped[list["TicketEvent"]] = relationship(back_populates="ticket", cascade="all, delete-orphan", passive_deletes=True)
     ai_suggestions: Mapped[list["AISuggestion"]] = relationship(back_populates="ticket", cascade="all, delete-orphan", passive_deletes=True)
+    

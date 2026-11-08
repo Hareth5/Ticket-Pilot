@@ -15,9 +15,11 @@ class AISuggestion(Base):
     ticket_id: Mapped[UUID] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False)
     kind: Mapped[str] = mapped_column(String(30), nullable=False)
     model: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Keep the prompt version so AI quality can be compared after prompt changes.
     prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
     output: Mapped[dict] = mapped_column(JSONB, nullable=False)
     sources: Mapped[list | dict | None] = mapped_column(JSONB, nullable=True)
+    # NULL means timing was not recorded; zero means a recorded zero milliseconds.
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
