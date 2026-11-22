@@ -25,7 +25,10 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
-def create_access_token(subject: str, expires_delta: timedelta | None = None) -> str:
+def create_access_token(
+    subject: str, expires_delta: timedelta | None = None, *, session_id: str | None = None,
+    max_expires_at: datetime | None = None,
+) -> str:
     """Create and sign a JWT access token."""
     now = datetime.now(UTC)
 
@@ -34,6 +37,9 @@ def create_access_token(subject: str, expires_delta: timedelta | None = None) ->
         expire = now + expires_delta
     else:
         expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+
+    if max_expires_at is not None:
+        expire = min(expire, max_expires_at)
 
     # sub identifies the user; iat is the issue time; exp is the expiry time.
     # JWT contents are readable by clients, so never put passwords in this payload.
@@ -44,6 +50,9 @@ def create_access_token(subject: str, expires_delta: timedelta | None = None) ->
         # Unique even when the same user logs in twice in the same second.
         "jti": str(uuid4()),
     }
+
+    if session_id is not None:
+        payload["sid"] = session_id
 
     return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
 

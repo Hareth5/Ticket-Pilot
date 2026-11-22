@@ -9,12 +9,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
+from app.core.security import decode_access_token, hash_password, verify_password
 from app.core.dependencies import get_current_user, oauth2_scheme
+from app.core.refresh_tokens import create_login_tokens, revoke_login_session, rotate_refresh_token
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.revoked_token import RevokedToken
-from app.schemas.auth import RegisterRequest, Token
+from app.schemas.auth import RefreshRequest, RegisterRequest, Token
 from app.schemas.user import UserResponse
 
 
@@ -59,8 +60,6 @@ async def register(
     return user
 
 @router.post("/login", response_model=Token)
-# Keep the old path working; Swagger uses /login for new clients.
-@router.post("/token", response_model=Token, deprecated=True)
 async def login(    
     response: Response,
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
@@ -90,7 +89,19 @@ async def login(
     # Tell clients and proxies not to cache the response containing the token.
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
-    return Token(access_token=create_access_token(subject=str(user.id)))
+    return await create_login_tokens(db, user.id)
+
+
+@router.post("/refresh", response_model=Token)
+async def refresh(
+    body: RefreshRequest,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Token:
+    """Exchange a one-use refresh token for a replacement token pair."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    return await rotate_refresh_token(db, body.refresh_token.get_secret_value())
 
 
 @router.get("/me", response_model=UserResponse)
@@ -104,7 +115,7 @@ async def logout(
     token: Annotated[str, Depends(oauth2_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
-    """Revoke only the presented access token, leaving other logins active."""
+    """Revoke this login session and access token, leaving other logins active."""
     try:
         payload = decode_access_token(token)
     except ValueError as exc:
@@ -115,6 +126,8 @@ async def logout(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
     token_id = UUID(payload["jti"])
+    if "sid" in payload:
+        await revoke_login_session(db, UUID(payload["sid"]), user.id)
     db.add(RevokedToken(
         token_id=token_id,
         expires_at=datetime.fromtimestamp(payload["exp"], tz=UTC),

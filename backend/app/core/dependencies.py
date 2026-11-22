@@ -7,9 +7,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_access_token
+from app.core.refresh_tokens import as_utc, utc_now
 from app.database import get_db
 from app.models.user import User
 from app.models.revoked_token import RevokedToken
+from app.models.auth_session import AuthSession
 
 
 # tokenUrl tells OpenAPI/Swagger where a client can obtain an access token.
@@ -27,6 +29,7 @@ async def get_current_user(
         # JWT subjects are strings, while the database stores UUID user IDs.
         user_id = UUID(payload["sub"])
         token_id = UUID(payload["jti"])
+        session_id = UUID(payload["sid"]) if "sid" in payload else None
     except (ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -41,6 +44,19 @@ async def get_current_user(
             detail="Token has been logged out",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # Session revocation also invalidates earlier access tokens from this login.
+    # Older, unexpired access-only tokens without sid remain supported.
+    if session_id is not None:
+        session = await db.get(AuthSession, session_id)
+        if (
+            session is None or session.user_id != user_id
+            or session.revoked_at is not None or as_utc(session.expires_at) <= utc_now()
+        ):
+            raise HTTPException(
+                status_code=401, detail="Login session expired or revoked",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
     # Read the user on each request so deletion or deactivation takes effect now.
     user = await db.scalar(select(User).where(User.id == user_id))

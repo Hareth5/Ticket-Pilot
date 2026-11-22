@@ -41,13 +41,18 @@ Alembic uses `DATABASE_URL` from the same settings as the application. Credentia
 stay in `.env`; `alembic.ini` contains no database password. Migration commands
 work with the async PostgreSQL driver.
 
-The migration history has two revisions:
+The migration history has four revisions:
 
 - `0001_revoked_tokens` creates the logout table on a fresh database, or adopts
   the existing table without deleting its records.
 - `0002_application_tables` creates all ten application tables, enables pgvector,
   creates shared PostgreSQL enum types once, and creates the ticket-number
   sequence before the tickets table.
+- `0003_refresh_tokens` creates login sessions and hashed refresh-token history.
+- `0004_remove_optional_indexes` removes the four optional indexes on session
+  ownership, expiration and refresh-token session references. Index selection is
+  deferred until access patterns are reviewed. Primary-key and unique-constraint
+  indexes remain in place to enforce record identity and uniqueness.
 
 The PostgreSQL server must have pgvector installed before upgrading to the
 second revision. The local PostgreSQL 18 installation has pgvector 0.8.7 installed.
@@ -87,15 +92,18 @@ for a database managed by the Alembic history above.
   customer with no team. Duplicate emails return 409. Extra fields such as
   `role`, `team_id` and `is_active` are rejected.
 - `POST /api/auth/login`: OAuth2 form fields `username` (the email) and `password`.
-  Returns `access_token` and `token_type: "bearer"`. `/api/auth/token` remains a
-  deprecated alias for existing clients. Swagger uses `/api/auth/login`.
+  Returns `access_token`, `refresh_token`, `refresh_expires_at` and
+  `token_type: "bearer"`. Swagger uses `/api/auth/login`.
+- `POST /api/auth/refresh`: JSON body containing `refresh_token`. No access token
+  or password is needed. Returns a new token pair and consumes the submitted
+  refresh token. The replacement retains the original session expiration.
 - `GET /api/auth/me`: send `Authorization: Bearer <access_token>`. Returns the
   authenticated user's public profile and role. Passwords and password hashes
   are never included in profile responses.
 - `POST /api/auth/logout`: send the same Bearer header, with no request body.
-  Returns HTTP 204 and immediately revokes that access token on the server.
-  Reusing it for `/me` or another logout returns 401. Other login tokens remain
-  valid. Missing, invalid or expired tokens return 401.
+  Returns HTTP 204 and revokes the associated login session, including its
+  refresh tokens and all access tokens issued by that login. Other independent
+  logins remain valid. Missing, invalid or expired access tokens return 401.
 - `GET /health`: checks the database with `SELECT 1`; returns `{"status":"ok"}`
   or HTTP 503 with `{"detail":"Database unavailable"}`.
 
@@ -106,12 +114,91 @@ Accounts with hashes from unsupported algorithms need their passwords
 reset; stored hashes cannot be converted without the original password.
 Email matching is case-insensitive, and new emails are stored lowercase.
 
-Access tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default: 60). Users
-log in again after expiration. Every new token has a unique `jti` identifier.
-Tokens issued before this change lack that identifier and require a fresh login.
-After calling logout, the client should discard its token. Revocations are stored
-in PostgreSQL rather than process memory and are checked by `get_current_user`.
-Expired revocation rows may be deleted once their `expires_at` has passed.
+Access tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default: 60), capped
+by the associated session's remaining lifetime. Every access token has a unique
+`jti`, and tokens from new logins also carry a `sid` identifying the login session.
+`get_current_user` checks revocation, session state and the user's current active
+status against PostgreSQL. Existing unexpired access-only tokens without `sid`
+continue to work until expiry/logout but cannot obtain refresh tokens; log in
+again to start a refresh-enabled session. Tokens without `jti` require login again.
+
+## Seven-day refresh sessions
+
+`REFRESH_TOKEN_EXPIRE_DAYS` defaults to **7**. A login starts an absolute seven-day
+session. Rotating a refresh token does not extend that deadline. Before the
+deadline, the client can obtain a new access token without re-entering the password:
+
+```http
+POST /api/auth/refresh
+Content-Type: application/json
+
+{"refresh_token": "<refresh token returned by login or the latest refresh>"}
+```
+
+Both login and refresh return:
+
+```json
+{
+  "access_token": "<signed JWT>",
+  "refresh_token": "<opaque random token>",
+  "refresh_expires_at": "<original session expiration in UTC>",
+  "token_type": "bearer"
+}
+```
+
+The refresh token has 384 random bits and is not a JWT. PostgreSQL stores only
+its SHA-256 digest. Consumed hashes remain until session expiration so replay
+can be detected. Sessions and rotation state survive server restarts.
+
+Refresh rotation and logout lock the same session row, preventing concurrent
+requests from creating multiple valid replacements. Reusing a consumed refresh
+token returns 401 and revokes the entire associated session, including any
+replacement token and access tokens. Other independent logins are unaffected.
+Unknown, expired and revoked refresh tokens also return 401. An inactive user
+cannot refresh; that session is revoked and the request returns 403.
+
+Clients must serialize refresh requests and replace their saved refresh token
+after each successful response. Do not automatically retry a refresh with the
+old token: duplicate requests or a lost response can trigger reuse detection
+and require login again. If an access token expires, use refresh; if the session
+has expired or been revoked, log in again. Logout still needs a valid access
+token, so refresh first if necessary, then logout with the returned access token.
+
+Token pairs are returned as JSON for the existing Bearer API. Protect them as
+credentials: use HTTPS in deployment and keep them out of URLs and logs. Browser
+storage/cookie integration is a separate frontend decision. Login and refresh
+responses include `Cache-Control: no-store` and `Pragma: no-cache`.
+
+Apply `python -m alembic upgrade head` before running the new code. After a session
+expires, its `auth_sessions` row may be deleted; its refresh-token history cascades.
+Do not delete consumed hashes while their session is active, as they are needed
+for reuse detection. Expired `revoked_tokens` rows may also be deleted.
+
+Roadmap prerequisites: **BE-09** (access/refresh tokens, rotation and revocation),
+**BE-08** (models/migrations), **BE-13** (transactional row locks), and **BE-19**
+(expiration, replay, logout, and concurrent-request tests).
+
+Reference: [OAuth security guidance on refresh-token rotation and replay](https://datatracker.ietf.org/doc/html/rfc9700#section-4.14.2).
+
+### Reading the authentication code
+
+1. `routers/auth.py` checks login credentials, then calls `create_login_tokens`.
+2. `core/refresh_tokens.py` creates the seven-day session. Its shared
+   `create_token_pair` function generates a refresh token, stages its hash in the
+   database and builds the response. Login and refresh commit their own changes;
+   this helper does not commit.
+3. `core/security.py` signs access JWTs and caps their expiration at the session
+   deadline. `core/dependencies.py` validates access tokens, revocations, session
+   ownership/expiration and the user's active status for protected requests.
+4. Refresh locks the session, checks the supplied token, marks it used, prepares
+   a replacement pair and commits. Reusing an old token still revokes the session.
+5. Logout locks and revokes that session and records access-token revocation in
+   the same transaction. Other independent login sessions remain valid.
+
+Refresh history, row locks and legacy access-token revocation are retained because
+removing them would change replay detection, concurrent-request behavior or
+compatibility. Models, API schemas and migration history are unchanged by this
+simplification.
 
 ## Request schemas
 
@@ -174,9 +261,13 @@ long passwords, Argon2id verification, validation, schema boundaries, CORS
 and health checks. To verify your real local PostgreSQL connection, configure
 its credentials and call `/health` against the running backend.
 
-Migration tests also generate offline SQL. To run the two PostgreSQL integration
-tests, set `TICKETPILOT_MIGRATION_TEST_URL` to a local PostgreSQL connection URL
+Migration tests also generate offline SQL. To run the PostgreSQL integration
+tests, including concurrent refresh/logout checks, set
+`TICKETPILOT_MIGRATION_TEST_URL` to a local PostgreSQL connection URL
 whose account can create databases. The tests create and drop their own randomly
 named databases; they never reset the database named in that URL. They verify
 upgrade, downgrade, re-upgrade, vector dimensions, model alignment and preservation
 of pre-existing logout records.
+Refresh tests verify one winner under simultaneous rotation, persistent reuse
+revocation across independent engines, logout/refresh races, and cascading
+session/token deletion when an account is removed.

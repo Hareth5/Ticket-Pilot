@@ -4,7 +4,7 @@ import io
 import os
 from pathlib import Path
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
@@ -67,6 +67,8 @@ def test_offline_sql_creates_dependencies_before_tables():
     assert sql.index("CREATE SEQUENCE tickets_number_seq") < sql.index("CREATE TABLE tickets")
     assert sql.count("CREATE TYPE ticket_priority AS ENUM") == 1
     assert "VECTOR(384)" in sql
+    assert "CREATE TABLE auth_sessions" in sql
+    assert "CREATE TABLE refresh_tokens" in sql
 
 
 def test_fresh_database_upgrade_downgrade_and_model_alignment(temporary_database):
@@ -134,3 +136,83 @@ def test_existing_logout_records_survive_migration(temporary_database):
 
     asyncio.run(check_record())
     command.check(config)
+
+
+def test_refresh_rotation_and_logout_are_atomic_across_workers(temporary_database):
+    url, config = temporary_database
+    command.upgrade(config, "head")
+
+    async def verify_refresh_sessions():
+        from fastapi import HTTPException
+        from sqlalchemy import delete, select
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+        from app.core.refresh_tokens import create_login_tokens, revoke_login_session, rotate_refresh_token
+        from app.core.security import decode_access_token
+        from app.models.auth_session import AuthSession, RefreshToken
+        from app.models.user import User, UserRole
+
+        # Independent connection pools represent separate application workers.
+        engines = [create_async_engine(url, hide_parameters=True) for _ in range(2)]
+        sessions = [async_sessionmaker(engine, expire_on_commit=False) for engine in engines]
+        user_id = uuid4()
+        try:
+            async with sessions[0]() as db:
+                db.add(User(
+                    id=user_id, email="refresh-test@example.com", full_name="Refresh Test",
+                    password_hash="not-used-in-this-test", role=UserRole.CUSTOMER, is_active=True,
+                ))
+                await db.commit()
+                first = await create_login_tokens(db, user_id)
+                independent = await create_login_tokens(db, user_id)
+
+            async def rotate(raw, worker):
+                async with sessions[worker]() as db:
+                    try:
+                        return await rotate_refresh_token(db, raw)
+                    except HTTPException as exc:
+                        assert exc.status_code == 401
+                        return None
+
+            results = await asyncio.gather(
+                rotate(first.refresh_token, 0), rotate(first.refresh_token, 1),
+            )
+            winners = [pair for pair in results if pair is not None]
+            assert len(winners) == 1
+            # The second request detects replay and revokes the whole family.
+            assert await rotate(winners[0].refresh_token, 1) is None
+            first_sid = decode_access_token(first.access_token)["sid"]
+            async with sessions[0]() as db:
+                first_session = await db.get(AuthSession, UUID(first_sid))
+                assert first_session.revoked_at is not None
+
+            # Fresh engines still observe persisted rotation and revocation.
+            for engine in engines:
+                await engine.dispose()
+            assert await rotate(winners[0].refresh_token, 0) is None
+            assert await rotate(independent.refresh_token, 1) is not None
+
+            async with sessions[0]() as db:
+                logout_pair = await create_login_tokens(db, user_id)
+            logout_sid = UUID(decode_access_token(logout_pair.access_token)["sid"])
+
+            async def logout():
+                async with sessions[1]() as db:
+                    await revoke_login_session(db, logout_sid, user_id)
+                    await db.commit()
+
+            race_results = await asyncio.gather(rotate(logout_pair.refresh_token, 0), logout())
+            assert await rotate(logout_pair.refresh_token, 0) is None
+            if race_results[0] is not None:
+                assert await rotate(race_results[0].refresh_token, 1) is None
+
+            # PostgreSQL foreign keys cascade account deletion to session history.
+            async with sessions[0]() as db:
+                await db.execute(delete(User).where(User.id == user_id))
+                await db.commit()
+                assert (await db.scalars(select(AuthSession))).all() == []
+                assert (await db.scalars(select(RefreshToken))).all() == []
+        finally:
+            for engine in engines:
+                await engine.dispose()
+
+    asyncio.run(verify_refresh_sessions())
