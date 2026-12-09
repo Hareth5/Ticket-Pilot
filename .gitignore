@@ -6,3 +6,7 @@ dist/
 .venv/
 venv/
 .pytest_cache/
+
+# Local project requirements and progress notes
+/requerments.md
+/progress.md

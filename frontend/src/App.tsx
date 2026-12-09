@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AuthError, clearSession, getCurrentUser, getStoredTokens, login, logout, register } from './features/auth'
 import type { RegisterData, User } from './features/auth'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
+import TicketsWorkspace from './features/tickets/components/TicketsWorkspace'
 import './styles/App.css'
 
 function App() {
@@ -14,6 +15,15 @@ function App() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [isCheckingSession, setIsCheckingSession] = useState(true)
+  const [signedInScreen, setSignedInScreen] = useState<'tickets' | 'account'>('tickets')
+  const [ticketsVisit, setTicketsVisit] = useState(0)
+
+  const handleSessionExpired = useCallback((cause: Error) => {
+    clearSession()
+    setUser(null)
+    setScreen('login')
+    setError(cause.message)
+  }, [])
 
   useEffect(() => {
     let check = 0
@@ -78,6 +88,7 @@ function App() {
     setNotice('')
     try {
       setUser(await login(email, password))
+      setSignedInScreen('tickets')
     } catch (cause) {
       showError(cause)
     } finally {
@@ -112,12 +123,26 @@ function App() {
   }
 
   return (
-    <main className="auth-shell">
+    <main className={`auth-shell${user?.role === 'customer' ? ' customer-shell' : ''}`}>
       <div className="brand"><span className="brand-mark" aria-hidden="true">TP</span>TicketPilot</div>
       {isCheckingSession ? (
         <section className="auth-card" role="status">Checking your session...</section>
       ) : user ? (
-        <HomePage user={user} action={action} error={error} onRefresh={handleRefresh} onLogout={handleLogout} />
+        <div className={user.role === 'customer' ? 'ticket-shell' : undefined}>
+          {user.role === 'customer' && <nav className="ticket-navigation" aria-label="Account navigation">
+            <button className="secondary-button" aria-current={signedInScreen === 'tickets' ? 'page' : undefined}
+              onClick={() => {
+                setSignedInScreen('tickets')
+                // Reset the ticket view even when already inside its details or form.
+                setTicketsVisit(visit => visit + 1)
+              }}>My tickets</button>
+            <button className="secondary-button" aria-current={signedInScreen === 'account' ? 'page' : undefined}
+              onClick={() => setSignedInScreen('account')}>My account</button>
+          </nav>}
+          {user.role === 'customer' && signedInScreen === 'tickets' ? (
+            <div className="ticket-card"><TicketsWorkspace key={`${user.id}-${ticketsVisit}`} onSessionExpired={handleSessionExpired} /></div>
+          ) : <HomePage user={user} action={action} error={error} onRefresh={handleRefresh} onLogout={handleLogout} />}
+        </div>
       ) : screen === 'register' ? (
         <RegisterPage isSubmitting={action === 'register'} error={error}
           onRegister={handleRegister} onSignIn={() => changeScreen('login')} />

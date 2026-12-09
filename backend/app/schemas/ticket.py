@@ -17,7 +17,7 @@ class TicketCreate(RequestModel):
 
     subject: NonBlankStr = Field(max_length=255)
     body: NonBlankStr
-    category_id: UUID | None = None
+    category_id: UUID
 
 
 class TicketUpdate(RequestModel):

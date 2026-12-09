@@ -200,6 +200,48 @@ removing them would change replay detection, concurrent-request behavior or
 compatibility. Models, API schemas and migration history are unchanged by this
 simplification.
 
+## Customer ticket endpoints
+
+All three endpoints require `Authorization: Bearer <access_token>` and an active
+customer account. Agents and admins receive 403 on these customer endpoints;
+their support workflows will have separate endpoints later.
+
+- `POST /api/tickets` returns 201 and a `TicketResponse`. Send only `subject`,
+  `body`, and `category_id`:
+
+  ```json
+  {
+    "subject": "Payment failed",
+    "body": "My payment did not go through. Please help.",
+    "category_id": "00000000-0000-0000-0000-000000000001"
+  }
+  ```
+
+  Replace the example UUID with an existing active category ID. Its team receives
+  the ticket; there is no AI routing or default team. Teams and active categories
+  must already exist in the database; this step does not add management or seed
+  endpoints. Missing, unknown, inactive or null categories return 422.
+  The server sets customer identity, `open` status and `medium` priority. The
+  ticket starts unassigned. PostgreSQL generates its unique readable number.
+  Existing AI fields keep their model defaults; no AI processing runs.
+- `GET /api/tickets?limit=20&offset=0` returns a JSON array of this customer's
+  tickets, newest first, with UUID descending as a timestamp tie-breaker.
+  `limit` defaults to 20 and must be 1–100; `offset` defaults to 0 and cannot be
+  negative. Empty pages return `[]`. This response does not include a total count.
+- `GET /api/tickets/{ticket_id}` returns the customer's own ticket. Both missing
+  tickets and tickets owned by someone else return the same 404 response.
+  Malformed UUIDs return 422.
+
+Clients cannot submit identity, team, status, priority, assignment, number or AI
+fields. Unknown input fields return 422. Ticket details contain the existing
+ticket fields only; messages and audit history are not included in these routes.
+No database migration is required.
+
+`GET /api/categories` is also available to authenticated customers. It returns
+active categories as an array of `{ "id": "...", "name": "..." }`, sorted by
+name then ID, for the frontend ticket dropdown. Inactive categories and internal
+team/description fields are excluded. An empty category list returns `[]`.
+
 ## Request schemas
 
 Create and update requests reject unknown fields. Required text rejects empty
@@ -217,8 +259,8 @@ Schemas distinguish client inputs from administrative and server-owned data:
 - `UserCreate` and `UserUpdate` contain only email and full name.
   `RegisterRequest` adds the password. `AdminUserCreate` and `AdminUserUpdate`
   separately hold administrative fields for future protected routes.
-- `TicketCreate` accepts subject, body and an optional category hint.
-  The backend must supply customer identity, initial status/priority, routing
+- `TicketCreate` accepts subject, body and a required category ID.
+  The backend supplies customer identity, initial status/priority, routing
   and AI fields. `TicketUpdate` accepts only status, priority, category and
   assignee for future workflow endpoints.
 - Customer message schemas accept body only. Agent message schemas separately
@@ -230,9 +272,10 @@ Schemas distinguish client inputs from administrative and server-owned data:
 - Audit-event and AI-suggestion schemas are internal persistence inputs.
   `TicketEventCreate` includes both `old_value` and `new_value`.
 
-These schema boundaries do not implement role, ownership, team or internal-note
-visibility checks. No admin, ticket, message, knowledge-base or feedback routes
-are exposed yet. Role-based authorization is the next implementation step.
+The ticket routes enforce customer role and record ownership. Schema boundaries
+alone do not enforce authorization. No admin, message, knowledge-base or feedback
+routes are exposed yet; their team and internal-note visibility rules remain for
+those future endpoints.
 
 ## Configuration
 
@@ -258,7 +301,19 @@ python -B -m pytest -q -p no:cacheprovider
 Tests use an isolated async SQLite database and make no changes to your real
 PostgreSQL database. They cover registration, login, logout, current user, Argon2id,
 long passwords, Argon2id verification, validation, schema boundaries, CORS
-and health checks. To verify your real local PostgreSQL connection, configure
+and health checks. Ticket tests cover creation, routing, ownership isolation,
+customer permissions, input validation, ordering and pagination. SQLite tests
+emulate ticket-number assignment; the optional PostgreSQL check exercises the
+real sequence. To run that check, set `TICKETPILOT_TICKET_TEST_URL` to a
+`postgresql+asyncpg://...` test connection and run:
+
+```text
+python -m pytest tests/test_tickets.py -q
+```
+
+The PostgreSQL check creates and removes a random `ticket_test_...` schema. Its
+database account needs permission to create schemas; application tables are not
+modified. To verify your real local PostgreSQL connection, configure
 its credentials and call `/health` against the running backend.
 
 Migration tests also generate offline SQL. To run the PostgreSQL integration

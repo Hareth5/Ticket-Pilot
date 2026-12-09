@@ -95,6 +95,44 @@ async def test_valid_login_and_me(backend):
     assert "password_hash" not in me.json()
 
 
+async def test_validation_errors_combine_fields_without_rejected_inputs(backend):
+    response = await backend.client.post("/api/auth/register", json={
+        "email": "invalid-email", "full_name": " ", "password": "sh0rt",
+    })
+    assert response.status_code == 422
+    assert set(response.json()) == {"detail"}
+    detail = response.json()["detail"]
+    assert isinstance(detail, str)
+    for field in ("body.email:", "body.full_name:", "body.password:"):
+        assert field in detail
+    assert "sh0rt" not in detail
+    assert "invalid-email" not in detail
+
+
+async def test_malformed_json_has_string_detail_without_request_body(backend):
+    response = await backend.client.post(
+        "/api/auth/register", content='{"password":"private-test-value",',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str)
+    assert "private-test-value" not in response.text
+
+
+async def test_validation_error_openapi_contract_matches_response(backend):
+    schema = (await backend.client.get("/openapi.json")).json()
+    error_schema = schema["paths"]["/api/auth/register"]["post"]["responses"]["422"]["content"]["application/json"]["schema"]
+    assert error_schema["properties"]["detail"]["type"] == "string"
+
+
+async def test_local_http_and_trusted_hosts(backend):
+    for host in ("localhost", "127.0.0.1", "test"):
+        response = await backend.client.get("/openapi.json", headers={"Host": host})
+        assert response.status_code == 200
+    response = await backend.client.get("/openapi.json", headers={"Host": "untrusted.example"})
+    assert response.status_code == 400
+
+
 async def test_token_alias_is_removed(backend):
     assert (await login(backend, path="/api/auth/token")).status_code == 404
     schema = (await backend.client.get("/openapi.json")).json()

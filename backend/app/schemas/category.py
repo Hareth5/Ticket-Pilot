@@ -27,3 +27,10 @@ class CategoryResponse(BaseModel):
     description: str | None
     is_active: bool
     team_id: UUID
+
+
+class CategoryOption(BaseModel):
+    """Public fields needed by the customer ticket form."""
+
+    id: UUID
+    name: str

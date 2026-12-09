@@ -1,8 +1,8 @@
 ﻿# TicketPilot frontend
 
-A small React and TypeScript authentication interface for the existing FastAPI backend.
-It uses React state, regular CSS and browser `fetch`. No additional application
-libraries or backend changes are required.
+A small React and TypeScript authentication and customer ticket interface for the
+FastAPI backend. It uses React state, regular CSS and browser `fetch`, with no
+additional application libraries.
 
 ## Run locally
 
@@ -40,6 +40,35 @@ existing `CORS_ORIGINS` setting. Use port 5173 with the default backend settings
 - `src/features/auth/api.ts`: login, profile, refresh and logout HTTP calls.
 - `src/features/auth/index.ts`: the feature's public exports.
 - `src/styles/`: global and page CSS.
+
+## Customer tickets
+
+Customers land on **My Tickets** after login. Use **New ticket** to enter a
+subject, description and active category. Successful creation opens its details;
+the list is reloaded when you return. Click any ticket to load its details from
+the server. Lists show 20 records per page and request one extra record to decide
+whether to enable **Next**. There is no total count.
+
+**My account** keeps profile refresh and sign out available. Agents and admins
+keep the account screen because these ticket endpoints are customer-only.
+Screens switch through React state, matching the existing login UI; refreshing
+the browser returns to My Tickets rather than retaining a detail/form view.
+
+- `src/features/tickets/api.ts` and `types.ts`: ticket/category API calls and types.
+- `src/features/tickets/components/TicketsWorkspace.tsx`: ticket view and page state.
+- `src/pages/MyTicketsPage.tsx`: list, empty state, retry and pagination.
+- `src/pages/CreateTicketPage.tsx`: category loading, controlled fields and submission.
+- `src/pages/TicketDetailsPage.tsx`: details, unavailable state and retry.
+
+Ticket calls reuse `authenticatedRequest` from the auth feature, including one
+refresh/retry on 401 and shared refresh requests within a tab. Retried POSTs
+retain their method, JSON body and headers. A failed refresh returns to login;
+403 permission errors remain on the ticket screen without clearing credentials.
+
+The backend now exposes `GET /api/categories` for authenticated customers, returning
+only active category IDs and names for the dropdown. Teams/categories must exist
+in the database. If there are no active categories, the form explains this and
+disables submission. Backend validation failures retain the form's values.
 
 Login sends URL-encoded `username` (the email) and `password` fields, then calls
 `/api/auth/me` using the access token. Protected requests that return 401 try one

@@ -30,7 +30,7 @@ class SchemaValidationTests(unittest.TestCase):
             }),
             ("team", "Team", {"name": "Support"}),
             ("ticket", "Ticket", {
-                "subject": "Help", "body": "Ticket content",
+                "subject": "Help", "body": "Ticket content", "category_id": uid,
             }),
             ("ticket_event", "TicketEvent", {"ticket_id": uid, "event_type": "created"}),
             ("ticket_message", "TicketMessage", {

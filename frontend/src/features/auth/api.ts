@@ -41,7 +41,7 @@ function saveTokens(tokens: TokenPair) {
 async function request(path: string, options: RequestInit = {}): Promise<Response> {
   let response: Response
   try {
-    response = await fetch(`${API_URL}/api/auth${path}`, { ...options, cache: 'no-store' })
+    response = await fetch(`${API_URL}/api${path}`, { ...options, cache: 'no-store' })
   } catch {
     throw new Error('Could not reach the server. Check your connection and try again.')
   }
@@ -67,7 +67,7 @@ async function refreshAccessToken(expiredAccessToken: string): Promise<void> {
       // Another request may already have refreshed while we waited.
       if (current.access_token !== expiredAccessToken) return
       try {
-        const response = await request('/refresh', {
+        const response = await request('/auth/refresh', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: current.refresh_token }),
@@ -86,15 +86,17 @@ async function refreshAccessToken(expiredAccessToken: string): Promise<void> {
   await refreshPromise
 }
 
-async function authenticatedRequest(path: string, method: 'GET' | 'POST' = 'GET'): Promise<Response> {
+export async function authenticatedRequest(path: string, options: RequestInit = {}): Promise<Response> {
   const tokens = getStoredTokens()
   if (!tokens) throw new AuthError(401, 'Please sign in again.')
   const accessToken = tokens.access_token
+  const headers = new Headers(options.headers)
+  headers.set('Authorization', `Bearer ${accessToken}`)
 
   try {
     return await request(path, {
-      method,
-      headers: { Authorization: `Bearer ${accessToken}` },
+      ...options,
+      headers,
     })
   } catch (error) {
     if (!(error instanceof AuthError) || error.status !== 401) throw error
@@ -104,16 +106,17 @@ async function authenticatedRequest(path: string, method: 'GET' | 'POST' = 'GET'
   await refreshAccessToken(accessToken)
   const latest = getStoredTokens()
   if (!latest) throw new AuthError(401, 'Please sign in again.')
+  headers.set('Authorization', `Bearer ${latest.access_token}`)
 
   // Retry once only. A 403 or network failure never starts this refresh flow.
   return request(path, {
-    method,
-    headers: { Authorization: `Bearer ${latest.access_token}` },
+    ...options,
+    headers,
   })
 }
 
 export async function register(data: RegisterData): Promise<User> {
-  const response = await request('/register', {
+  const response = await request('/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...data, email: data.email.trim() }),
@@ -122,7 +125,7 @@ export async function register(data: RegisterData): Promise<User> {
 }
 
 export async function login(email: string, password: string): Promise<User> {
-  const response = await request('/login', {
+  const response = await request('/auth/login', {
     method: 'POST',
     // FastAPI's login endpoint expects form fields, with email named username.
     body: new URLSearchParams({ username: email.trim(), password }),
@@ -137,13 +140,13 @@ export async function login(email: string, password: string): Promise<User> {
 }
 
 export async function getCurrentUser(): Promise<User> {
-  const response = await authenticatedRequest('/me')
+  const response = await authenticatedRequest('/auth/me')
   return response.json() as Promise<User>
 }
 
 export async function logout(): Promise<void> {
   try {
-    await authenticatedRequest('/logout', 'POST')
+    await authenticatedRequest('/auth/logout', { method: 'POST' })
   } catch (error) {
     // Already invalid credentials cannot keep the user signed in locally.
     if (!(error instanceof AuthError) || ![401, 403].includes(error.status)) throw error
