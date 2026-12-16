@@ -1,6 +1,6 @@
 ﻿# TicketPilot frontend
 
-A small React and TypeScript authentication and customer ticket interface for the
+A small React and TypeScript authentication, customer ticket and agent queue interface for the
 FastAPI backend. It uses React state, regular CSS and browser `fetch`, with no
 additional application libraries.
 
@@ -49,8 +49,7 @@ the list is reloaded when you return. Click any ticket to load its details from
 the server. Lists show 20 records per page and request one extra record to decide
 whether to enable **Next**. There is no total count.
 
-**My account** keeps profile refresh and sign out available. Agents and admins
-keep the account screen because these ticket endpoints are customer-only.
+**My account** keeps profile refresh and sign out available. Admins now land on the Agents creation screen and can switch to My account.
 Screens switch through React state, matching the existing login UI; refreshing
 the browser returns to My Tickets rather than retaining a detail/form view.
 
@@ -106,3 +105,136 @@ npm run lint
 `features/auth/hooks`, `routes`, `hooks`, `services`, `store`, `utils`, `types`,
 and `constants` remain available for future features. No router, global store,
 or general-purpose framework layer is introduced for this one-screen flow.
+
+
+## Agent team queue
+
+Agents land on **Team Queue** using the existing sidebar and account navigation.
+The backend scopes the shared ticket GET endpoints to the agent's current team.
+The queue includes unassigned and teammate-assigned tickets in all statuses,
+ordered by urgent/high/medium/low and then oldest first. Status and priority
+filters combine with AND and reset pagination to page one. Lists display 20
+records, fetching one extra to detect the next page. **Refresh** reloads the
+current filtered page; **Try again** retries failed requests. Loading, empty,
+filtered-empty and readable error states are provided. Older responses are
+ignored after changing pages/filters or leaving the screen.
+
+Open a row to read the original ticket details; **Back** restores the queue's
+filters/page. **Team queue** in the sidebar resets the workspace to its initial
+list. **My account** offers profile reload and logout. A teamless agent sees the
+server's 403 explanation and can still use the account screen. Queue/detail 403
+responses do not clear credentials; unrecoverable 401 responses return to login.
+
+- `src/pages/AgentQueuePage.tsx`: queue, filters, loading/retry, refresh and paging.
+- `src/features/tickets/components/AgentWorkspace.tsx`: queue/detail navigation.
+- `getTeamTickets` in the ticket API module: query construction and shared auth.
+
+No agent creation UI, general status-update controls, automatic polling,
+category/assignee filters or AI processing are included in this step.
+
+
+## Conversations and internal notes
+
+Customer and agent ticket details now show the original description separately
+from the conversation. The conversation uses its own GET messages request and
+loading/error/retry states, and offers a manual Refresh button. No polling runs.
+
+The newest page is loaded first (20 visible messages plus one lookahead).
+Messages within each page display oldest to newest; Newer messages/Older messages
+navigate pages. The server filters hidden notes before paging for customers.
+Each entry shows the author name/role and time. Multiline content is preserved
+and React escapes customer/agent text. Internal notes have a distinct label/style.
+
+Customers have a public reply form. Agents can choose Public reply or Internal
+note. The form blocks blank input and duplicate in-flight submissions, disables
+inputs during sending, preserves the draft/type on failures, and clears the draft
+only after a successful POST. Success reloads the newest conversation page and
+refreshes ticket metadata separately. A metadata refresh error has a separate
+retry and does not discard a successfully sent reply. Drafts are local component
+state and are not persisted after leaving the ticket.
+
+Resolved/closed tickets keep readable conversations but disable replies/notes.
+If the server rejects a send with 409 because the ticket status changed, metadata
+is refreshed and the unsent draft retained. A customer reply resumes a waiting ticket to in_progress; agent replies/notes
+do not change status. Other automatic transitions remain deferred. 403 errors remain visible without clearing tokens;
+unrecoverable 401 errors return to login through the existing auth handling.
+
+Implementation: `features/tickets/components/TicketConversation.tsx`, shared
+message types/API helpers, `TicketDetailsPage.tsx` and `AgentWorkspace.tsx`.
+
+
+## Agent ticket claims
+
+The agent queue and details show Assign to me only on open, unassigned tickets.
+A shared AssignTicketButton uses the authenticated POST helper, blocks repeated
+in-flight clicks and displays readable errors without clearing sessions on 403/409.
+Success refreshes the current queue page or updates the detail from TicketResponse,
+with a success notice. A competing agent's claim produces 409; use the existing
+refresh/navigation controls to reload stale data. No takeover or reassignment UI.
+
+Files: features/tickets/components/AssignTicketButton.tsx, the ticket API exports,
+AgentQueuePage.tsx, TicketDetailsPage.tsx and App.css. Claiming moves open to
+in_progress; sending a message still does not automatically change status.
+
+
+## Admin Agents screen
+
+Admin login/session restoration now opens Agents, with the existing sidebar and
+My account controls. Enter full name, email, password and choose a predefined team.
+No role selector, agent list/edit/deactivation or team-management controls are
+provided. The API sets role=agent and is_active=true. API helpers reuse the current
+admin bearer/refresh session and never store/login with the new agent's credentials.
+
+Team loading/error/retry/empty states disable creation until teams are available.
+Required fields and password limits are checked before submission. Pending controls
+block repeated clicks; failures preserve the draft. Success clears the form and
+shows the created agent's name/email, without displaying their password. Unrecoverable
+401 returns to login; 403 remains visible without discarding valid credentials.
+The new agent can subsequently use the normal Login and Team Queue interface.
+
+Files: src/pages/AgentsPage.tsx, src/features/admin/api.ts and src/App.tsx.
+The existing React state navigation and visual styles are retained.
+
+
+## Status controls and Audit History
+
+Agent details now show Waiting on customer and Resolve ticket only when the
+current agent is the assignee and the ticket is in_progress. Pending controls
+prevent duplicate status requests. Success updates detail/status/resolution time
+and reloads the newest history page. 403/409 errors stay visible and refresh stale
+metadata. Resolving disables the existing conversation form through ticket state.
+
+Team agents can read Audit History independently of conversation loading, using
+20-row pages, newest-first, Refresh history, retry and empty/error states. The
+history refresh also refreshes ticket metadata, so a customer reply can reveal the
+resumed in_progress controls. Each entry shows type, status old/new values where
+applicable, actor display name (or System) and time. No customer history controls.
+
+Implementation: features/tickets/components/TicketWorkflow.tsx, TicketDetailsPage,
+AgentWorkspace and App agent identity prop, shared ticket API/types. No new
+libraries, URL routing, polling, reopening/closure or broader admin permissions.
+
+
+## Customer closure
+
+Resolved customer details show Close ticket, then an explicit confirmation with
+Confirm close/Cancel. The request uses the shared status PATCH helper. Controls
+prevent repeated in-flight submissions; success updates detail state and displays
+Ticket closed. 403/409 errors remain visible and refresh stale metadata. The
+existing conversation remains readable but replies/notes are disabled on closed
+tickets. The later reopening stage adds Reopen ticket on resolved details; no separate close endpoint is used.
+
+Files: features/tickets/components/CloseTicketButton.tsx (new), shared ticket
+api.ts status type, and TicketDetailsPage.tsx. Existing claim/reply behavior stays.
+
+
+## Customer reopening
+
+Resolved customer details now offer Reopen ticket alongside Close ticket. Reopen
+requires confirmation and uses the existing status PATCH helper. Pending controls
+prevent repeat submissions; errors remain visible and 403/409 refresh stale detail.
+Success displays a notice, clears the resolved timestamp and enables normal replies
+while retaining the same agent/team. Closed tickets show neither action.
+
+Files: features/tickets/components/ReopenTicketButton.tsx (new), shared api.ts and
+TicketDetailsPage.tsx. No new endpoints, libraries, routing or automatic polling.

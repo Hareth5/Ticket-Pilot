@@ -13,6 +13,7 @@ from app.routers.auth import router as auth_router
 from app.routers.health import router as health_router
 from app.routers.tickets import router as tickets_router
 from app.routers.categories import router as categories_router
+from app.routers.admin import router as admin_router
 
 
 @asynccontextmanager
@@ -61,3 +62,4 @@ app.include_router(auth_router)
 app.include_router(health_router)
 app.include_router(tickets_router)
 app.include_router(categories_router)
+app.include_router(admin_router)

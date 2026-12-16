@@ -202,6 +202,19 @@ class SchemaValidationTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             AdminUserUpdate(role=None)
 
+    def test_agent_creation_requires_a_team(self):
+        from app.schemas.user import AdminUserCreate
+
+        data = {"email": "agent@example.com", "full_name": "Agent", "password": "correct-password", "role": "agent"}
+        for fields in ({}, {"team_id": None}):
+            with self.subTest(fields=fields):
+                with self.assertRaises(ValidationError):
+                    AdminUserCreate(**data, **fields)
+        team_id = "a2345678-1234-5678-1234-567812345678"
+        self.assertEqual(str(AdminUserCreate(**data, team_id=team_id).team_id), team_id)
+        for role in ("customer", "admin"):
+            self.assertIsNone(AdminUserCreate(**{**data, "role": role}).team_id)
+
     def test_update_json_schema_matches_null_validation(self):
         for model, _, update, _ in self.cases:
             schema = update.model_json_schema()

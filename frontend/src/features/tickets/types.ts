@@ -1,9 +1,31 @@
 export type Category = { id: string; name: string }
 
+export type TicketEvent = {
+  id: string
+  ticket_id: string
+  actor_id: string | null
+  actor_name: string | null
+  event_type: string
+  old_value: unknown
+  new_value: unknown
+  created_at: string
+}
+
 export type TicketCreate = {
   subject: string
   body: string
   category_id: string
+}
+
+export type TicketMessage = {
+  id: string
+  ticket_id: string
+  author_id: string
+  author_name: string
+  author_role: 'customer' | 'agent' | 'admin'
+  body: string
+  is_internal_note: boolean
+  created_at: string
 }
 
 export type Ticket = {

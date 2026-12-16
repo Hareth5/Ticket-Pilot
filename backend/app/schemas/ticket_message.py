@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.models.user import UserRole
 from app.schemas.validators import NonBlankStr, Omittable, RequestModel
 
 
@@ -16,7 +17,7 @@ class TicketMessageUpdate(RequestModel):
     body: Omittable[NonBlankStr] = None
 
 class AgentTicketMessageCreate(TicketMessageCreate):
-    """For future protected agent endpoints; no route exposes this yet."""
+    """Agent reply or internal note; the route checks role and team access."""
 
     is_internal_note: bool = False
 
@@ -31,6 +32,8 @@ class TicketMessageResponse(BaseModel):
     id: UUID
     ticket_id: UUID
     author_id: UUID
+    author_name: str
+    author_role: UserRole
     body: str
     is_internal_note: bool
     created_at: datetime

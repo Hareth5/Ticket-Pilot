@@ -31,6 +31,7 @@ class TicketEventResponse(BaseModel):
     id: UUID
     ticket_id: UUID
     actor_id: UUID | None
+    actor_name: str | None = None
     event_type: str
     old_value: dict[str, Any] | list[Any] | str | int | bool | None
     new_value: dict[str, Any] | list[Any] | str | int | bool | None

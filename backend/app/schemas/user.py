@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.models.user import UserRole
 from app.schemas.validators import NonBlankStr, Omittable, Password, RequestModel
@@ -40,11 +40,24 @@ class AdminUserCreate(UserCreate):
     team_id: UUID | None = None
     is_active: bool = True
 
+    @model_validator(mode="after")
+    def require_agent_team(self) -> "AdminUserCreate":
+        if self.role == UserRole.AGENT and self.team_id is None:
+            raise ValueError("A team is required when creating an agent")
+        return self
+
 
 class AdminUserUpdate(UserUpdate):
     role: Omittable[UserRole] = None
     team_id: UUID | None = None
     is_active: Omittable[bool] = None
+
+
+class AgentCreate(UserCreate):
+    """Admin input for creating an agent; role and active status are server-owned."""
+
+    password: Password
+    team_id: UUID
 
 
 class UserResponse(BaseModel):

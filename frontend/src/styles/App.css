@@ -60,6 +60,17 @@ textarea { resize: vertical; }
 .ticket-back { width: auto; margin-bottom: 24px; }
 .ticket-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin-top: 20px; }
 .ticket-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.queue-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ticket-conversation { border-top: 1px solid #e0e5ed; margin-top: 32px; padding-top: 24px; }
+.conversation-messages { list-style: none; padding: 0; margin: 0; }
+.conversation-message { padding: 16px; margin-bottom: 16px; border: 1px solid #e0e5ed; border-radius: 7px; }
+.conversation-message .ticket-body { margin-bottom: 0; }
+.internal-note { background: #fff8e6; border-color: #d9b763; }
+.note-label { font-size: 13px; font-weight: 600; color: #715516; }
+.conversation-form { margin-top: 24px; }
+.ticket-conversation > .success-message { margin-top: 20px; }
+.ticket-claim { margin: 12px 0 20px; }
+.ticket-claim > button { width: auto; }
 
 @media (max-width: 640px) {
   .ticket-shell { grid-template-columns: minmax(0, 1fr); gap: 20px; }

@@ -31,6 +31,12 @@ class TicketUpdate(RequestModel):
     priority: Omittable[TicketPriority] = None
 
 
+class TicketStatusUpdate(RequestModel):
+    """Status-only input; the route enforces role-specific transitions."""
+
+    status: TicketStatus
+
+
 class TicketResponse(BaseModel):
     model_config = {"from_attributes": True}
 

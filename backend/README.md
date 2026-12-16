@@ -200,11 +200,21 @@ removing them would change replay detection, concurrent-request behavior or
 compatibility. Models, API schemas and migration history are unchanged by this
 simplification.
 
-## Customer ticket endpoints
+## Ticket endpoints and team access
 
-All three endpoints require `Authorization: Bearer <access_token>` and an active
-customer account. Agents and admins receive 403 on these customer endpoints;
-their support workflows will have separate endpoints later.
+All ticket endpoints require `Authorization: Bearer <access_token>` and an active
+account. Creation remains customer-only. The shared GET routes support customers
+and agents; admins receive 403 pending a separate permission decision.
+
+| Caller | GET list/detail scope | POST creation |
+| --- | --- | --- |
+| Customer | Own tickets | Allowed |
+| Agent with a team | All current-team tickets, including unassigned and teammate-assigned tickets | 403 |
+| Agent without a team | 403 with an explanation to contact an administrator | 403 |
+| Admin | 403 | 403 |
+
+Team/role/active status are loaded on every request, including requests using an
+existing token. Missing and out-of-scope ticket IDs share the same 404 response.
 
 - `POST /api/tickets` returns 201 and a `TicketResponse`. Send only `subject`,
   `body`, and `category_id`:
@@ -226,10 +236,17 @@ their support workflows will have separate endpoints later.
   Existing AI fields keep their model defaults; no AI processing runs.
 - `GET /api/tickets?limit=20&offset=0` returns a JSON array of this customer's
   tickets, newest first, with UUID descending as a timestamp tie-breaker.
+  For agents it returns their team's queue: urgent, high, medium, low, then
+  oldest creation time first and UUID ascending to break ties. All statuses are
+  included unless filtered. Optional `status` and `priority` accept one enum value
+  each and combine with AND, within the caller's authorised scope. Invalid values
+  return 422. Example: `/api/tickets?status=open&priority=urgent&limit=20&offset=0`.
+  The same optional filters can narrow a customer's own tickets without changing
+  the existing default customer ordering.
   `limit` defaults to 20 and must be 1–100; `offset` defaults to 0 and cannot be
   negative. Empty pages return `[]`. This response does not include a total count.
-- `GET /api/tickets/{ticket_id}` returns the customer's own ticket. Both missing
-  tickets and tickets owned by someone else return the same 404 response.
+- `GET /api/tickets/{ticket_id}` returns the customer's own ticket or an agent's
+  team ticket. Missing tickets and tickets outside that scope return the same 404 response.
   Malformed UUIDs return 422.
 
 Clients cannot submit identity, team, status, priority, assignment, number or AI
@@ -259,6 +276,10 @@ Schemas distinguish client inputs from administrative and server-owned data:
 - `UserCreate` and `UserUpdate` contain only email and full name.
   `RegisterRequest` adds the password. `AdminUserCreate` and `AdminUserUpdate`
   separately hold administrative fields for future protected routes.
+  `AdminUserCreate` requires a non-null team UUID for the agent role. The future
+  admin creation endpoint must also check that the team exists. There is no admin
+  creation route or database constraint change in this step; legacy teamless
+  agents are denied ticket reads with 403.
 - `TicketCreate` accepts subject, body and a required category ID.
   The backend supplies customer identity, initial status/priority, routing
   and AI fields. `TicketUpdate` accepts only status, priority, category and
@@ -272,10 +293,10 @@ Schemas distinguish client inputs from administrative and server-owned data:
 - Audit-event and AI-suggestion schemas are internal persistence inputs.
   `TicketEventCreate` includes both `old_value` and `new_value`.
 
-The ticket routes enforce customer role and record ownership. Schema boundaries
-alone do not enforce authorization. No admin, message, knowledge-base or feedback
-routes are exposed yet; their team and internal-note visibility rules remain for
-those future endpoints.
+The ticket routes enforce customer ownership and agent team membership. Schema boundaries
+alone do not enforce authorization. Conversation routes enforce the same owner/team
+scope and filter internal notes on the server. Admin, knowledge-base and feedback
+routes remain future work.
 
 ## Configuration
 
@@ -302,7 +323,10 @@ Tests use an isolated async SQLite database and make no changes to your real
 PostgreSQL database. They cover registration, login, logout, current user, Argon2id,
 long passwords, Argon2id verification, validation, schema boundaries, CORS
 and health checks. Ticket tests cover creation, routing, ownership isolation,
-customer permissions, input validation, ordering and pagination. SQLite tests
+customer permissions, input validation, ordering and pagination. Agent checks cover
+same-team list/detail access, cross-team 404, teamless 403, teammate assignments,
+priority/age/tie ordering, filters, pagination, current team/role changes, inactive
+accounts and logout. Schema tests cover mandatory team IDs for agent creation. SQLite tests
 emulate ticket-number assignment; the optional PostgreSQL check exercises the
 real sequence. To run that check, set `TICKETPILOT_TICKET_TEST_URL` to a
 `postgresql+asyncpg://...` test connection and run:
@@ -326,3 +350,155 @@ of pre-existing logout records.
 Refresh tests verify one winner under simultaneous rotation, persistent reuse
 revocation across independent engines, logout/refresh races, and cascading
 session/token deletion when an account is removed.
+
+
+Roadmap topics for agent access: BE-10 (authorization and visibility), BE-12
+(filtering/sorting/pagination), BE-19 (permission and query tests), FE-10/FE-11
+(state/effect cleanup), FE-15 (lists and filters), and FE-16 (401/403 behavior).
+The queue uses manual refresh. Ticket details now include a conversation UI.
+Assignment, workflow mutations, category/assignee filters, polling and AI remain future work.
+
+
+## Ticket conversations
+
+Both routes require active customer or agent credentials. Customers access only
+owned tickets; agents access any current-team ticket regardless of assignee.
+Admins and teamless agents receive 403; missing and out-of-scope tickets share
+404. Existing tokens use the user's current database role/team/active state.
+
+- `GET /api/tickets/{ticket_id}/messages?limit=20&offset=0`: JSON array, newest
+  creation time first, UUID descending for ties. Limit defaults to 20 (1-100),
+  offset defaults to 0 (non-negative); invalid pagination returns 422.
+  Internal notes are excluded for customers BEFORE limit/offset. Reading remains
+  available on resolved/closed tickets. Empty pages return `[]`, without counts.
+- `POST /api/tickets/{ticket_id}/messages`: customer body `{"body":"Reply"}`;
+  agent body `{"body":"Reply or note","is_internal_note":false}`. Agents may
+  set the flag true for an internal note. Customers cannot supply the flag even
+  as false. Whitespace-only/empty bodies, identity fields and unexpected fields
+  return 422. Author identity always comes from authentication.
+- POST returns 201 with `id`, `ticket_id`, `author_id`, `author_name`,
+  `author_role`, `body`, `is_internal_note`, `created_at`. GET items have the same
+  fields. Display names/roles reflect current user profiles; no author emails,
+  passwords or hashes are exposed.
+- Sending is allowed only in open/in_progress/waiting_on_customer. Resolved or
+  closed returns 409 for both public replies and internal notes, without writes.
+- In one transaction, lock/check the scoped ticket, insert the message and set
+  ticket.updated_at in UTC. Its existing column is timestamp without time zone:
+  compute UTC first, then remove tzinfo before passing the value to asyncpg.
+  This preserves UTC wall time without a schema migration or local-time conversion. No status changes or audit events are produced by
+  this stage. In particular, customer replies do not yet resume a waiting ticket;
+  automatic transitions are explicitly deferred to the workflow implementation.
+- The original ticket body stays separate and ticket detail still has no embedded
+  messages. There are no message edit/delete endpoints or automatic polling.
+
+`tests/test_ticket_messages.py` covers public exchanges, private-note filtering,
+server-owned author identity, invalid input, status restrictions, cross-owner/team
+access, current team/role checks, pagination/ties and transactional rollback.
+Roadmap topics: BE-10/BE-11/BE-12/BE-13/BE-19 and FE-11/FE-13/FE-15/FE-16.
+
+
+The opt-in PostgreSQL ticket integration test also posts customer/agent replies
+and an internal note, checks persisted updated_at against the UTC clock, and
+checks that customers cannot read the note. It runs in a temporary ticket_test_...
+schema and removes that schema afterward; it does not modify application tickets.
+
+
+## Assign to me
+
+`POST /api/tickets/{ticket_id}/assign-to-me`, no request body, returns 200 with
+TicketResponse. Only an active team agent can claim an open, unassigned ticket
+from their current team. Customer/admin/teamless access is 403, missing/out-of-team
+IDs are 404, and non-open or already-assigned tickets are 409. Repeating a claim
+also returns 409. The actor/assignee always comes from auth.
+
+The transaction locks the ticket, assigns the agent, changes open to in_progress,
+updates naive-UTC updated_at, and inserts assigned/status_changed audit events.
+If event persistence fails, all writes roll back. Concurrent PostgreSQL claims
+are tested for one winner and exactly two events. No reassign, general status
+mutation or audit-read endpoint is added.
+
+`tests/test_ticket_assignment.py` covers eligibility, access, repeated claims,
+existing assignments and rollback. The existing opt-in PostgreSQL test now also
+runs simultaneous claims from two agents in its temporary isolated schema.
+
+
+## Admin agent creation
+
+Active admins can use POST /api/admin/users with full_name, email, password and a
+required existing team_id. The server creates an active agent; role/is_active and
+other unexpected fields return 422. Name/email lengths and password constraints
+match registration. Unknown team IDs return 422; duplicate normalized emails
+return 409. Hashing uses Argon2id in a worker thread. A failed unique-constraint
+race is rolled back and reported as 409. Success returns 201 UserResponse without
+password/hash and does not alter the caller's admin login.
+
+GET /api/admin/teams returns the predefined team id/name options sorted by name
+and UUID. It is a small unpaginated dropdown lookup, not team management.
+Both routes require the user's current active admin role; unauthenticated calls
+return 401 and customer/agent calls 403. There is no GET/PATCH users or team CRUD.
+The new AgentCreate input schema is deliberately narrower than the prepared
+AdminUserCreate schema: callers cannot select a privileged role.
+
+Files: app/routers/admin.py, schemas/user.py, main.py and tests/test_admin.py.
+Tests cover required fields, role escalation, hash/response boundaries, invalid
+teams, duplicate handling, current-role enforcement and separate agent login/queue.
+The opt-in PostgreSQL test creates a second agent through this admin route before
+checking concurrent ticket claims in its disposable schema.
+
+
+## Initial ticket status workflow and history
+
+PATCH /api/tickets/{id} accepts only {"status":"waiting_on_customer"} or
+{"status":"resolved"} from the current-team assigned agent on an in_progress
+ ticket. Wrong assignee/unassigned/customer/admin access returns 403; missing or
+out-of-team tickets return 404; unsupported/no-op transitions return 409. Invalid
+or extra input returns the existing string-detail 422. Success returns TicketResponse.
+A row lock protects the atomic ticket/status_changed writes. updated_at and, on
+resolution, resolved_at use UTC without tzinfo for existing PostgreSQL columns.
+
+Customer replies to waiting_on_customer now resume in_progress and produce an
+audit event atomically with the message. Agent replies/internal notes do not.
+This is the approved replacement for the earlier staged no-transition behavior.
+There are no reopen/close, priority/category edit or reassignment controls yet.
+
+GET /api/tickets/{id}/events is current-team-agent only (403 for customer/admin,
+404 missing/out-of-team). It returns a plain array of TicketEventResponse plus
+actor_name, newest-first by created_at/id; limit 1-100 (default 20), offset >= 0.
+System actors remain null. No message text or private author credentials appear.
+History has no write/update/delete route. Tests verify the full wait/reply/resume/
+resolve path on PostgreSQL, permission boundaries, invalid transitions, pagination
+and rollback of ticket/message writes when an audit insert fails.
+
+
+## Customer-confirmed closure (stage one)
+
+The shared PATCH /api/tickets/{id} also accepts {"status":"closed"} from the
+active owner customer of a resolved ticket. It returns 200 TicketResponse.
+Missing/unowned IDs share 404; forbidden customer status targets return 403,
+non-resolved/repeated closure 409. Agent/admin closure is not permitted.
+Status, UTC updated_at and customer-actor status_changed audit event commit
+atomically under a row lock. resolved_at, assignment and routing stay unchanged.
+Closed is final: no messages/notes, claims or reopen transition. There is no close
+endpoint, compound reply PATCH or schema migration. Existing automatic claim/reply
+transitions remain intact. Reopening is the next, separately agreed stage.
+
+Tests in test_ticket_closure.py cover ownership/status/role/input boundaries,
+finality, resolution timestamp preservation and rollback on failed event writes.
+The PostgreSQL integration races two closure requests and checks one 200, one
+409 and a single closure event in the disposable schema.
+
+
+## Customer reopening (stage two)
+
+Owner customers may PATCH /api/tickets/{id} with {"status":"in_progress"} on a
+resolved ticket. The retained assignee must exist, be active, have role agent,
+and belong to the ticket's team; otherwise 409. No reassignment/rerouting occurs.
+The locked transaction clears resolved_at, updates naive-UTC activity time and
+records customer-actor status_changed atomically. Missing/unowned tickets return
+404, non-resolved/repeated reopening 409. Agent/admin reopening is not allowed.
+Closed stays final. No new message is created; replies can be sent after success.
+
+Tests cover UTC timestamps, retained assignment/team, restored replies, resolving
+again, inactive/missing/wrong-role/wrong-team assignees, permissions, rollback and
+PostgreSQL concurrent reopening. Older closure-only customer PATCH rules are
+superseded by this additional approved transition.

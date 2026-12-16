@@ -5,6 +5,8 @@ import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import TicketsWorkspace from './features/tickets/components/TicketsWorkspace'
+import AgentWorkspace from './features/tickets/components/AgentWorkspace'
+import AgentsPage from './pages/AgentsPage'
 import './styles/App.css'
 
 function App() {
@@ -123,24 +125,28 @@ function App() {
   }
 
   return (
-    <main className={`auth-shell${user?.role === 'customer' ? ' customer-shell' : ''}`}>
+    <main className={`auth-shell${user ? ' customer-shell' : ''}`}>
       <div className="brand"><span className="brand-mark" aria-hidden="true">TP</span>TicketPilot</div>
       {isCheckingSession ? (
         <section className="auth-card" role="status">Checking your session...</section>
       ) : user ? (
-        <div className={user.role === 'customer' ? 'ticket-shell' : undefined}>
-          {user.role === 'customer' && <nav className="ticket-navigation" aria-label="Account navigation">
+        <div className="ticket-shell">
+          <nav className="ticket-navigation" aria-label="Account navigation">
             <button className="secondary-button" aria-current={signedInScreen === 'tickets' ? 'page' : undefined}
               onClick={() => {
                 setSignedInScreen('tickets')
                 // Reset the ticket view even when already inside its details or form.
                 setTicketsVisit(visit => visit + 1)
-              }}>My tickets</button>
+              }}>{user.role === 'admin' ? 'Agents' : user.role === 'agent' ? 'Team queue' : 'My tickets'}</button>
             <button className="secondary-button" aria-current={signedInScreen === 'account' ? 'page' : undefined}
               onClick={() => setSignedInScreen('account')}>My account</button>
-          </nav>}
-          {user.role === 'customer' && signedInScreen === 'tickets' ? (
-            <div className="ticket-card"><TicketsWorkspace key={`${user.id}-${ticketsVisit}`} onSessionExpired={handleSessionExpired} /></div>
+          </nav>
+          {signedInScreen === 'tickets' ? (
+            <div className="ticket-card">{user.role === 'admin'
+              ? <AgentsPage key={`${user.id}-${ticketsVisit}`} onSessionExpired={handleSessionExpired} />
+              : user.role === 'agent'
+              ? <AgentWorkspace key={`${user.id}-${ticketsVisit}`} agentId={user.id} onSessionExpired={handleSessionExpired} />
+              : <TicketsWorkspace key={`${user.id}-${ticketsVisit}`} onSessionExpired={handleSessionExpired} />}</div>
           ) : <HomePage user={user} action={action} error={error} onRefresh={handleRefresh} onLogout={handleLogout} />}
         </div>
       ) : screen === 'register' ? (
