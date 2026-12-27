@@ -54,6 +54,12 @@ dd { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .ticket-pagination { display: flex; align-items: center; gap: 16px; margin-top: 24px; }
 .ticket-pagination span { white-space: nowrap; font-size: 14px; }
 .ticket-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+.agent-table-scroll { overflow-x: auto; margin: 12px 0 28px; }
+.agent-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+.agent-table th, .agent-table td { padding: 12px; border-bottom: 1px solid #e2e8f0; overflow-wrap: anywhere; }
+.agent-table thead { background: #f4f6fa; }
+.agent-edit { margin: 12px 0 24px; }
 select, textarea { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #bcc7d7; border-radius: 7px; color: #18253d; background: white; }
 textarea { resize: vertical; }
 .ticket-form-actions { display: flex; gap: 12px; }

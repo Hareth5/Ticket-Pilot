@@ -422,7 +422,27 @@ existing assignments and rollback. The existing opt-in PostgreSQL test now also
 runs simultaneous claims from two agents in its temporary isolated schema.
 
 
-## Admin agent creation
+## Admin agent accounts
+
+GET /api/admin/stats provides ticket counts by status and category, plus
+average first public agent reply and creation-to-closure duration for closed
+tickets. Tickets without a first agent reply do not enter the response average.
+
+Knowledge-base articles use GET/POST /api/kb/articles and PUT/DELETE
+/api/kb/articles/{id}. Customers read published articles. Agents and admins
+read drafts too. Only admins create, edit, publish and delete articles.
+Articles require an existing category. Changes to title, content or category
+clear old chunks so stale source text cannot be used. Embedding ingestion
+belongs to the AI stage.
+
+Admins manage categories through GET and POST /api/admin/categories and PATCH
+/api/admin/categories/{category_id}. Creation requires a team with an active
+agent. The category keeps that team after creation. Admins can edit its name,
+description and active status. Inactive categories disappear from the customer
+ticket form, while existing tickets retain their category.
+
+GET /api/admin/users lists agent accounts across teams, including inactive
+accounts, newest first. It returns UserResponse records without credentials.
 
 Active admins can use POST /api/admin/users with full_name, email, password and a
 required existing team_id. The server creates an active agent; role/is_active and
@@ -432,10 +452,25 @@ return 409. Hashing uses Argon2id in a worker thread. A failed unique-constraint
 race is rolled back and reported as 409. Success returns 201 UserResponse without
 password/hash and does not alter the caller's admin login.
 
-GET /api/admin/teams returns the predefined team id/name options sorted by name
-and UUID. It is a small unpaginated dropdown lookup, not team management.
-Both routes require the user's current active admin role; unauthenticated calls
-return 401 and customer/agent calls 403. There is no GET/PATCH users or team CRUD.
+GET /api/admin/teams returns team id/name options sorted by name and UUID.
+The optional `eligible_for_categories=true` filter lists only teams with an
+active agent. Agent assignment continues to use the full list.
+
+POST /api/admin/teams creates a team with a name and no agents. PATCH
+/api/admin/teams/{team_id} can rename it. DELETE /api/admin/teams/{team_id}
+returns 409 if any accounts, categories or tickets are linked to the team.
+
+PATCH /api/admin/users/{agent_id} accepts partial changes to full_name, email,
+team_id and is_active. An active agent cannot be moved or disabled if this
+would leave their team without an active agent. A move or deactivation
+redistributes non-closed tickets within their existing team, one at a time,
+to the active agent with the fewest non-closed tickets. The oldest account
+wins ties. Resolved tickets are included because customers can reopen them.
+The account change, assignments and admin-actor audit entries commit together.
+Ticket statuses and teams are preserved. Account deletion is unavailable.
+
+These routes require the user's current active admin role. Unauthenticated
+calls return 401 and customer/agent calls return 403.
 The new AgentCreate input schema is deliberately narrower than the prepared
 AdminUserCreate schema: callers cannot select a privileged role.
 

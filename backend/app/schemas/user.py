@@ -60,6 +60,11 @@ class AgentCreate(UserCreate):
     team_id: UUID
 
 
+class AgentUpdate(UserUpdate):
+    team_id: Omittable[UUID] = None
+    is_active: Omittable[bool] = None
+
+
 class UserResponse(BaseModel):
     # Read values from SQLAlchemy objects, not only from dictionaries.
     model_config = {"from_attributes": True}

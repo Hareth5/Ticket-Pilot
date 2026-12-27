@@ -29,6 +29,12 @@ class CategoryResponse(BaseModel):
     team_id: UUID
 
 
+class AdminCategoryUpdate(RequestModel):
+    name: Omittable[NonBlankStr] = Field(default=None, max_length=255)
+    description: str | None = None
+    is_active: Omittable[bool] = None
+
+
 class CategoryOption(BaseModel):
     """Public fields needed by the customer ticket form."""
 

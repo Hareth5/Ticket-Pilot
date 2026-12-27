@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_current_user
 from app.database import get_db
 from app.models.category import Category
+from app.models.team import Team
 from app.models.ticket import Ticket, TicketPriority, TicketStatus
 from app.models.ticket_event import TicketEvent
 from app.models.ticket_message import TicketMessage
@@ -182,9 +183,15 @@ async def assign_ticket_to_me(
 ) -> Ticket:
     if user.role != UserRole.AGENT:
         raise HTTPException(status_code=403, detail="Agent access required")
+    team_id = user.team_id
+    await db.scalar(select(Team.id).where(Team.id == team_id).with_for_update(key_share=True))
+    # A claim that waited for an admin account change must use the current account.
+    await db.refresh(user, attribute_names=["role", "is_active", "team_id"])
+    if not user.is_active or user.role != UserRole.AGENT or user.team_id != team_id:
+        raise HTTPException(status_code=403, detail="Your agent account or team changed. Refresh the queue and try again.")
     # The lock makes concurrent claims wait and recheck the committed state.
     ticket = await db.scalar(select(Ticket).where(
-        Ticket.id == ticket_id, Ticket.team_id == user.team_id,
+        Ticket.id == ticket_id, Ticket.team_id == team_id,
     ).with_for_update())
     if ticket is None:
         raise HTTPException(status_code=404, detail="Ticket not found")

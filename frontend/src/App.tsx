@@ -7,6 +7,10 @@ import RegisterPage from './pages/RegisterPage'
 import TicketsWorkspace from './features/tickets/components/TicketsWorkspace'
 import AgentWorkspace from './features/tickets/components/AgentWorkspace'
 import AgentsPage from './pages/AgentsPage'
+import TeamsPage from './pages/TeamsPage'
+import CategoriesPage from './pages/CategoriesPage'
+import KnowledgeBasePage from './pages/KnowledgeBasePage'
+import AdminStatsPage from './pages/AdminStatsPage'
 import './styles/App.css'
 
 function App() {
@@ -17,7 +21,7 @@ function App() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [isCheckingSession, setIsCheckingSession] = useState(true)
-  const [signedInScreen, setSignedInScreen] = useState<'tickets' | 'account'>('tickets')
+  const [signedInScreen, setSignedInScreen] = useState<'tickets' | 'account' | 'teams' | 'categories' | 'kb' | 'stats'>('tickets')
   const [ticketsVisit, setTicketsVisit] = useState(0)
 
   const handleSessionExpired = useCallback((cause: Error) => {
@@ -138,6 +142,18 @@ function App() {
                 // Reset the ticket view even when already inside its details or form.
                 setTicketsVisit(visit => visit + 1)
               }}>{user.role === 'admin' ? 'Agents' : user.role === 'agent' ? 'Team queue' : 'My tickets'}</button>
+            {user.role === 'admin' && <button className="secondary-button"
+              aria-current={signedInScreen === 'teams' ? 'page' : undefined}
+              onClick={() => setSignedInScreen('teams')}>Teams</button>}
+            {user.role === 'admin' && <button className="secondary-button"
+              aria-current={signedInScreen === 'categories' ? 'page' : undefined}
+              onClick={() => setSignedInScreen('categories')}>Categories</button>}
+            {user.role === 'admin' && <button className="secondary-button"
+              aria-current={signedInScreen === 'kb' ? 'page' : undefined}
+              onClick={() => setSignedInScreen('kb')}>Knowledge base</button>}
+            {user.role === 'admin' && <button className="secondary-button"
+              aria-current={signedInScreen === 'stats' ? 'page' : undefined}
+              onClick={() => setSignedInScreen('stats')}>Dashboard</button>}
             <button className="secondary-button" aria-current={signedInScreen === 'account' ? 'page' : undefined}
               onClick={() => setSignedInScreen('account')}>My account</button>
           </nav>
@@ -147,7 +163,15 @@ function App() {
               : user.role === 'agent'
               ? <AgentWorkspace key={`${user.id}-${ticketsVisit}`} agentId={user.id} onSessionExpired={handleSessionExpired} />
               : <TicketsWorkspace key={`${user.id}-${ticketsVisit}`} onSessionExpired={handleSessionExpired} />}</div>
-          ) : <HomePage user={user} action={action} error={error} onRefresh={handleRefresh} onLogout={handleLogout} />}
+          ) : signedInScreen === 'teams' && user.role === 'admin'
+            ? <div className="ticket-card"><TeamsPage key={user.id} onSessionExpired={handleSessionExpired} /></div>
+            : signedInScreen === 'categories' && user.role === 'admin'
+            ? <div className="ticket-card"><CategoriesPage key={user.id} onSessionExpired={handleSessionExpired} /></div>
+            : signedInScreen === 'kb' && user.role === 'admin'
+            ? <div className="ticket-card"><KnowledgeBasePage key={user.id} onSessionExpired={handleSessionExpired} /></div>
+            : signedInScreen === 'stats' && user.role === 'admin'
+            ? <div className="ticket-card"><AdminStatsPage key={user.id} onSessionExpired={handleSessionExpired} /></div>
+            : <HomePage user={user} action={action} error={error} onRefresh={handleRefresh} onLogout={handleLogout} />}
         </div>
       ) : screen === 'register' ? (
         <RegisterPage isSubmitting={action === 'register'} error={error}

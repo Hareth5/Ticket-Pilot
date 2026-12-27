@@ -49,7 +49,7 @@ the list is reloaded when you return. Click any ticket to load its details from
 the server. Lists show 20 records per page and request one extra record to decide
 whether to enable **Next**. There is no total count.
 
-**My account** keeps profile refresh and sign out available. Admins now land on the Agents creation screen and can switch to My account.
+**My account** keeps profile refresh and sign out available. Admins land on the Agents screen and can switch to My account.
 Screens switch through React state, matching the existing login UI; refreshing
 the browser returns to My Tickets rather than retaining a detail/form view.
 
@@ -179,13 +179,36 @@ in_progress; sending a message still does not automatically change status.
 
 ## Admin Agents screen
 
+The admin Dashboard shows ticket counts by status/category and average
+first-response and closure durations across closed tickets.
+
+Admins can manage articles from Knowledge base. The screen supports drafting,
+editing, publishing and confirmed deletion. Each article belongs to a
+category. Agents can read drafts through the API and customers can read
+published articles through the API.
+
+The admin Categories screen lists categories and lets admins create or edit
+their name, description and active status. Creation offers teams with an active
+agent. The chosen team appears as read-only during editing.
+
 Admin login/session restoration now opens Agents, with the existing sidebar and
-My account controls. Enter full name, email, password and choose a predefined team.
-No role selector, agent list/edit/deactivation or team-management controls are
-provided. The API sets role=agent and is_active=true. API helpers reuse the current
-admin bearer/refresh session and never store/login with the new agent's credentials.
+My account controls. The account list shows each agent's name, email, team and
+active status. To create an account, enter full name, email and password, then
+choose an existing team. The new account appears in the list after creation.
+The API sets role=agent and is_active=true. API helpers reuse the current admin
+bearer/refresh session and never store or use the new agent's credentials to sign in.
+
+Use Edit to change an agent's name, email, team, or active status. When changing
+teams or disabling an account, the form explains that the server will reassign
+non-closed tickets within their existing team and keep at least one active
+agent in the departing team. Validation errors leave the edit form open.
 
 Team loading/error/retry/empty states disable creation until teams are available.
+
+The admin-only Teams screen lists existing teams and supports creation,
+renaming and confirmed deletion. Teams with linked accounts, categories or
+tickets cannot be deleted. A newly created team appears in the Agents team
+selector and becomes eligible for category assignment once it has an active agent.
 Required fields and password limits are checked before submission. Pending controls
 block repeated clicks; failures preserve the draft. Success clears the form and
 shows the created agent's name/email, without displaying their password. Unrecoverable
@@ -194,6 +217,16 @@ The new agent can subsequently use the normal Login and Team Queue interface.
 
 Files: src/pages/AgentsPage.tsx, src/features/admin/api.ts and src/App.tsx.
 The existing React state navigation and visual styles are retained.
+
+### Admin verification status (2026-12-27)
+
+The last-active-agent guard, linked-team deletion guard, article deletion, and
+Dashboard metrics for a closed ticket passed against an isolated PostgreSQL
+schema through the API. The full backend suite passed (208 tests, 151 subtests;
+4 skipped), and the frontend build and lint passed. These four follow-up cases
+were not rechecked in the browser because the browser automation connection was
+unavailable. Confirmation dialogs and populated Dashboard rendering still need
+browser acceptance.
 
 
 ## Status controls and Audit History

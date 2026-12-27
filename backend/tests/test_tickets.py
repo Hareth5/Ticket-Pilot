@@ -551,6 +551,27 @@ async def test_postgresql_generates_ticket_numbers(backend):
         assert len(history) == 8
         closure_events = [e for e in history if e["new_value"] == "closed"]
         assert len(closure_events) == 1 and closure_events[0]["actor_id"] == results[1]["customer_id"]
+
+        # A waiting claim cannot leave a ticket with a now-inactive agent.
+        agent_id = (await backend.client.get("/api/auth/me", headers=agent_headers)).json()["id"]
+        second_id = new_agent.json()["id"]
+        open_path = f"/api/tickets/{results[0]['id']}"
+        first_change, second_change, late_claim = await gather(
+            backend.client.patch(f"/api/admin/users/{agent_id}", headers=admin_headers, json={"is_active": False}),
+            backend.client.patch(f"/api/admin/users/{second_id}", headers=admin_headers, json={"is_active": False}),
+            backend.client.post(open_path + "/assign-to-me", headers=agent_headers),
+        )
+        assert sorted(r.status_code for r in (first_change, second_change)) == [200, 409]
+        assert late_claim.status_code in (200, 403)
+        remaining_id = second_id if first_change.status_code == 200 else agent_id
+        agents = (await backend.client.get("/api/admin/users", headers=admin_headers)).json()
+        assert [agent["id"] for agent in agents if agent["is_active"]] == [remaining_id]
+        current = (await backend.client.get(open_path, headers=headers)).json()
+        if late_claim.status_code == 200:
+            assert current["assigned_agent_id"] == remaining_id
+        else:
+            assert current["assigned_agent_id"] is None
+        assert (await backend.client.get(workflow_path, headers=headers)).json()["assigned_agent_id"] == closed["assigned_agent_id"]
     finally:
         backend.app.dependency_overrides[backend.get_db] = original_override
         await engine.dispose()
