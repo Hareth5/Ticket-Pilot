@@ -7,10 +7,11 @@ Create Date: 2026-11-08 14:10:19.314534
 """
 from typing import Sequence, Union
 
-from alembic import context, op
 import sqlalchemy as sa
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
+
+from alembic import context, op
 
 # revision identifiers, used by Alembic.
 revision: str = '0002_application_tables'
@@ -30,11 +31,13 @@ def upgrade() -> None:
     """Upgrade schema."""
     # pgvector must be installed on the PostgreSQL server before this can run.
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
+
     # The same priority enum is used by tickets and AI feedback; create it once.
     for name, values in ENUM_VALUES.items():
         postgresql.ENUM(*values, name=name).create(
             op.get_bind(), checkfirst=not context.is_offline_mode(),
         )
+
     # Alembic does not generate standalone sequence creation automatically.
     sa.Sequence("tickets_number_seq").create(
         op.get_bind(), checkfirst=not context.is_offline_mode(),
@@ -179,6 +182,7 @@ def downgrade() -> None:
     sa.Sequence("tickets_number_seq").drop(
         op.get_bind(), checkfirst=not context.is_offline_mode(),
     )
+
     for name, values in reversed(list(ENUM_VALUES.items())):
         postgresql.ENUM(*values, name=name).drop(
             op.get_bind(), checkfirst=not context.is_offline_mode(),

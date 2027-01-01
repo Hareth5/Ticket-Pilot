@@ -18,28 +18,37 @@ export default function CloseTicketButton({ ticket, onClosed, onRefresh, onSessi
   const active = useRef(false)
   useEffect(() => {
     active.current = true
+
     return () => { active.current = false }
   }, [])
 
   async function close() {
     if (pending.current) return
+
     pending.current = true
     setIsClosing(true); setError('')
+
     try {
       const result = await updateTicketStatus(ticket.id, 'closed')
+
       if (active.current) onClosed(result)
     } catch (cause) {
       if (!active.current) return
+
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not close this ticket.')
+
       if (cause instanceof AuthError && [403, 409].includes(cause.status)) onRefresh()
     } finally {
       pending.current = false
+
       if (active.current) setIsClosing(false)
     }
   }
 
   if (ticket.status !== 'resolved') return null
+
   return <div className="ticket-claim">
     {!confirming ? <button type="button" className="secondary-button" onClick={() => setConfirming(true)}>Close ticket</button> : (
       <div role="group" aria-label="Confirm ticket closure">

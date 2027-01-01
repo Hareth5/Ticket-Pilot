@@ -1,9 +1,9 @@
 """Issue and rotate opaque refresh tokens with database-backed reuse detection."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
-import re
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
@@ -51,6 +51,7 @@ def create_token_pair(db: AsyncSession, session: AuthSession) -> Token:
     access_token = create_access_token(
         str(session.user_id), session_id=str(session.id), max_expires_at=expires_at,
     )
+
     return Token(
         access_token=access_token,
         refresh_token=raw_refresh_token,
@@ -68,6 +69,7 @@ async def create_login_tokens(db: AsyncSession, user_id: UUID) -> Token:
     await db.flush()
     result = create_token_pair(db, session)
     await db.commit()
+
     return result
 
 
@@ -76,11 +78,13 @@ async def rotate_refresh_token(db: AsyncSession, raw: str) -> Token:
     # handles invalid Unicode supplied through escaped JSON strings safely.
     if re.fullmatch(r"[A-Za-z0-9_-]{64}", raw) is None:
         raise invalid_refresh()
+
     digest = hash_refresh_token(raw)
     # Read only the session ID before locking, avoiding stale ORM token state.
     session_id = await db.scalar(select(RefreshToken.session_id).where(
         RefreshToken.token_hash == digest,
     ))
+
     if session_id is None:
         raise invalid_refresh()
 
@@ -89,12 +93,15 @@ async def rotate_refresh_token(db: AsyncSession, raw: str) -> Token:
         AuthSession.id == session_id,
     ).with_for_update().execution_options(populate_existing=True))
     now = utc_now()
+
     if session is None or session.revoked_at is not None or as_utc(session.expires_at) <= now:
         raise invalid_refresh()
 
     record = await db.get(RefreshToken, digest, populate_existing=True)
+
     if record is None:
         raise invalid_refresh()
+
     if record.used_at is not None:
         # Commit revocation before raising; otherwise request rollback would
         # undo reuse detection and leave the replacement token usable.
@@ -103,8 +110,10 @@ async def rotate_refresh_token(db: AsyncSession, raw: str) -> Token:
         raise invalid_refresh()
 
     user = await db.get(User, session.user_id)
+
     if user is None:
         raise invalid_refresh()
+
     if not user.is_active:
         session.revoked_at = now
         await db.commit()
@@ -113,6 +122,7 @@ async def rotate_refresh_token(db: AsyncSession, raw: str) -> Token:
     record.used_at = now
     result = create_token_pair(db, session)
     await db.commit()
+
     return result
 
 
@@ -120,7 +130,9 @@ async def revoke_login_session(db: AsyncSession, session_id: UUID, user_id: UUID
     session = await db.scalar(select(AuthSession).where(
         AuthSession.id == session_id, AuthSession.user_id == user_id,
     ).with_for_update().execution_options(populate_existing=True))
+
     if session is None or session.revoked_at is not None:
         raise HTTPException(status_code=401, detail="Invalid or expired token", headers={"WWW-Authenticate": "Bearer"})
+
     session.revoked_at = utc_now()
     # The caller commits this together with access-token revocation.

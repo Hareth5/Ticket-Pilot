@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.schemas.health import HealthResponse
 
-
 router = APIRouter(tags=["health"])
 
 
@@ -23,4 +22,5 @@ async def health(db: Annotated[AsyncSession, Depends(get_db)]) -> HealthResponse
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database unavailable",
         ) from exc
+
     return HealthResponse()

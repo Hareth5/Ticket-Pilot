@@ -1,36 +1,44 @@
 """Customer ticket API tests; SQLite emulates only PostgreSQL's ticket sequence."""
+import os
 from datetime import datetime, timedelta
 from itertools import count
-import os
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import MetaData, event, func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-from test_auth import anyio_backend, backend  # Reuse the isolated DB and real auth flow.
-
+from test_auth import (  # Reuse the isolated DB and real auth flow.
+    anyio_backend,
+    backend,
+)
 
 pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture
-async def tickets(backend):
+async def tickets(backend, monkeypatch):
+    from app.models.ai_suggestion import AISuggestion
     from app.models.category import Category
     from app.models.team import Team
-    from app.models.ticket import Ticket
+    from app.models.ticket import Ticket, TicketPriority, TicketSentiment
+    from app.services import ticket_routing
+    from app.services.ticket_classification import Classification
 
     # Copy the table definition so test-only defaults never change application metadata.
     metadata = MetaData()
+
     for model in (Team, backend.User, Category, Ticket):
         model.__table__.to_metadata(metadata)
+
     table = metadata.tables["tickets"]
     table.c.number.default = None
     table.c.number.server_default = None
     engine = backend.sessions.kw["bind"]
+
     async with engine.begin() as connection:
         await connection.run_sync(Category.__table__.create)
         await connection.run_sync(table.create)
+        await connection.run_sync(AISuggestion.__table__.create)
 
     numbers = count(1)
 
@@ -38,23 +46,30 @@ async def tickets(backend):
         ticket.number = next(numbers)
 
     event.listen(Ticket, "before_insert", assign_number)
+
     try:
         async with backend.sessions() as db:
             team = Team(name="Support")
-            db.add(team)
+            db.add_all([team, Team(name="Customer Support")])
             await db.flush()
             category = Category(name="Billing", team_id=team.id, is_active=True)
             db.add(category)
             await db.commit()
             backend.category_id = category.id
             backend.team_id = team.id
+
+        async def fake_classification(subject, body, categories):
+            return Classification(category=backend.category_id, priority=TicketPriority.MEDIUM,
+                                  sentiment=TicketSentiment.NEUTRAL, summary="Payment issue", confidence=0.90)
+
+        monkeypatch.setattr(ticket_routing, "classify_ticket", fake_classification)
+
         response = await backend.client.post("/api/auth/login", data={
             "username": "customer@example.com", "password": "correct-password",
         })
         assert response.status_code == 200
         backend.headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
-        backend.body = {"subject": "Payment failed", "body": "Please help.",
-                        "category_id": str(backend.category_id)}
+        backend.body = {"subject": "Payment failed", "body": "Please help."}
         yield backend
     finally:
         event.remove(Ticket, "before_insert", assign_number)
@@ -67,19 +82,25 @@ async def test_create_persists_server_owned_fields_and_detail(tickets):
     assert response.status_code == 201
     body = response.json()
     assert body["customer_id"] == str(tickets.user_id)
-    assert body["team_id"] == str(tickets.team_id)
-    assert body["category_id"] == str(tickets.category_id)
+    assert body["team_id"] is None
+    assert body["category_id"] is None
     assert body["status"] == "open" and body["priority"] == "medium"
     assert body["assigned_agent_id"] is None and body["resolved_at"] is None
-    assert body["sentiment"] is None and body["ai_summary"] is None
-    assert body["ai_status"] == "pending"
+    assert "sentiment" not in body and "ai_summary" not in body and "ai_status" not in body
     assert body["number"] > 0 and body["created_at"] and body["updated_at"]
+
     async with tickets.sessions() as db:
         saved = await db.get(Ticket, UUID(body["id"]))
         assert saved.subject == tickets.body["subject"]
         assert saved.customer_id == tickets.user_id
+        assert saved.team_id == tickets.team_id
+        assert saved.category_id == tickets.category_id
+
     detail = await tickets.client.get(f"/api/tickets/{body['id']}", headers=tickets.headers)
-    assert detail.status_code == 200 and detail.json() == body
+    assert detail.status_code == 200
+    assert detail.json()["team_id"] == str(tickets.team_id)
+    assert detail.json()["category_id"] == str(tickets.category_id)
+    assert "ai_summary" not in detail.json()
 
 
 @pytest.mark.parametrize("change", [
@@ -96,26 +117,9 @@ async def test_invalid_or_server_owned_input_never_creates_ticket(tickets, chang
         "/api/tickets", headers=tickets.headers, json={**tickets.body, **change},
     )
     assert response.status_code == 422
+
     async with tickets.sessions() as db:
         assert await db.scalar(select(func.count()).select_from(Ticket)) == 0
-
-
-@pytest.mark.parametrize("category", ["missing", "unknown", "inactive"])
-async def test_creation_requires_existing_active_category(tickets, category):
-    from app.models.category import Category
-
-    body = dict(tickets.body)
-    if category == "missing":
-        body.pop("category_id")
-    elif category == "unknown":
-        body["category_id"] = str(uuid4())
-    else:
-        async with tickets.sessions() as db:
-            await db.execute(update(Category).values(is_active=False))
-            await db.commit()
-    assert (await tickets.client.post(
-        "/api/tickets", headers=tickets.headers, json=body,
-    )).status_code == 422
 
 
 async def test_list_and_details_never_expose_another_customers_ticket(tickets):
@@ -141,10 +145,12 @@ async def test_pagination_has_stable_newest_first_order(tickets):
 
     assert (await tickets.client.get("/api/tickets", headers=tickets.headers)).json() == []
     ids = []
+
     for _ in range(3):
         response = await tickets.client.post("/api/tickets", headers=tickets.headers, json=tickets.body)
         assert response.status_code == 201
         ids.append(UUID(response.json()["id"]))
+
     async with tickets.sessions() as db:
         # Two equal timestamps exercise the UUID tie-breaker; the third is newer.
         await db.execute(update(Ticket).values(created_at=datetime(2026, 1, 1)))
@@ -152,13 +158,16 @@ async def test_pagination_has_stable_newest_first_order(tickets):
             created_at=datetime(2026, 1, 1) + timedelta(days=1),
         ))
         await db.commit()
+
     expected = [str(ids[2]), *sorted(map(str, ids[:2]), reverse=True)]
+
     for offset, ticket_id in enumerate(expected):
         response = await tickets.client.get(
             f"/api/tickets?limit=1&offset={offset}", headers=tickets.headers,
         )
         assert response.status_code == 200
         assert [item["id"] for item in response.json()] == [ticket_id]
+
     assert (await tickets.client.get("/api/tickets?offset=3", headers=tickets.headers)).json() == []
 
 
@@ -175,6 +184,7 @@ async def test_noncustomers_cannot_use_customer_ticket_endpoints(tickets, role):
     async with tickets.sessions() as db:
         await db.execute(update(tickets.User).values(role=role))
         await db.commit()
+
     for method, path, kwargs in [
         ("POST", "/api/tickets", {"json": tickets.body}),
         ("GET", "/api/tickets", {}),
@@ -238,11 +248,13 @@ async def agent_queue(tickets):
         tickets.other_team_id = other_team.id
         tickets.foreign_ticket_id = foreign_ticket.id
         tickets.queue_ids = [str(row.id) for row in rows]
+
     login = await tickets.client.post("/api/auth/login", data={
         "username": "agent@example.com", "password": "correct-password",
     })
     assert login.status_code == 200
     tickets.agent_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
     return tickets
 
 
@@ -253,22 +265,27 @@ async def test_agent_team_scope_order_pagination_and_details(agent_queue):
     response = await backend.client.get("/api/tickets", headers=backend.agent_headers)
     assert response.status_code == 200
     assert [row["id"] for row in response.json()] == expected
+
     for offset in range(0, 6, 2):
         page = await backend.client.get(
             f"/api/tickets?limit=2&offset={offset}", headers=backend.agent_headers,
         )
         assert [row["id"] for row in page.json()] == expected[offset:offset + 2]
+
     assert (await backend.client.get(
         "/api/tickets?offset=6", headers=backend.agent_headers,
     )).json() == []
+
     for ticket_id in ids:
         detail = await backend.client.get(f"/api/tickets/{ticket_id}", headers=backend.agent_headers)
         assert detail.status_code == 200
         assert detail.json()["id"] == ticket_id
+
     for ticket_id in (backend.foreign_ticket_id, uuid4()):
         detail = await backend.client.get(f"/api/tickets/{ticket_id}", headers=backend.agent_headers)
         assert detail.status_code == 404
         assert detail.json() == {"detail": "Ticket not found"}
+
     assert (await backend.client.post(
         "/api/tickets", headers=backend.agent_headers, json=backend.body,
     )).status_code == 403
@@ -276,6 +293,7 @@ async def test_agent_team_scope_order_pagination_and_details(agent_queue):
 
 async def test_agent_filters_narrow_team_scope_and_combine_with_and(agent_queue):
     backend = agent_queue
+
     for query, expected in [
         ("priority=urgent", [*sorted([backend.queue_ids[3], backend.queue_ids[5]]), backend.queue_ids[1]]),
         ("status=resolved", [backend.queue_ids[3]]),
@@ -286,6 +304,7 @@ async def test_agent_filters_narrow_team_scope_and_combine_with_and(agent_queue)
         response = await backend.client.get(f"/api/tickets?{query}", headers=backend.agent_headers)
         assert response.status_code == 200
         assert [row["id"] for row in response.json()] == expected
+
     for query in ("status=unknown", "priority=invalid", "limit=101", "offset=-1"):
         response = await backend.client.get(f"/api/tickets?{query}", headers=backend.agent_headers)
         assert response.status_code == 422
@@ -302,10 +321,12 @@ async def test_current_team_role_and_active_status_are_checked_on_every_read(age
             await db.commit()
 
     await change(team_id=None)
+
     for path in ("/api/tickets", f"/api/tickets/{backend.queue_ids[0]}"):
         response = await backend.client.get(path, headers=backend.agent_headers)
         assert response.status_code == 403
         assert "not assigned to a team" in response.json()["detail"]
+
     await change(team_id=backend.other_team_id)
     response = await backend.client.get("/api/tickets", headers=backend.agent_headers)
     assert [row["id"] for row in response.json()] == [str(backend.foreign_ticket_id)]
@@ -313,14 +334,19 @@ async def test_current_team_role_and_active_status_are_checked_on_every_read(age
         f"/api/tickets/{backend.queue_ids[0]}", headers=backend.agent_headers,
     )).status_code == 404
     await change(role=UserRole.ADMIN)
+
     for path in ("/api/tickets", f"/api/tickets/{backend.foreign_ticket_id}"):
         assert (await backend.client.get(path, headers=backend.agent_headers)).status_code == 403
+
     await change(role=UserRole.AGENT, is_active=False)
+
     for path in ("/api/tickets", f"/api/tickets/{backend.foreign_ticket_id}"):
         assert (await backend.client.get(path, headers=backend.agent_headers)).status_code == 403
+
     await change(is_active=True)
     logout = await backend.client.post("/api/auth/logout", headers=backend.agent_headers)
     assert logout.status_code == 204
+
     for path in ("/api/tickets", f"/api/tickets/{backend.foreign_ticket_id}"):
         assert (await backend.client.get(path, headers=backend.agent_headers)).status_code == 401
 
@@ -340,11 +366,14 @@ async def test_customer_filters_still_respect_ownership_and_newest_order(agent_q
 async def test_authentication_and_account_status_apply_to_all_ticket_endpoints(tickets):
     paths = [("POST", "/api/tickets", {"json": tickets.body}),
              ("GET", "/api/tickets", {}), ("GET", f"/api/tickets/{uuid4()}", {})]
+
     for method, path, kwargs in paths:
         assert (await tickets.client.request(method, path, **kwargs)).status_code == 401
+
     async with tickets.sessions() as db:
         await db.execute(update(tickets.User).values(is_active=False))
         await db.commit()
+
     for method, path, kwargs in paths:
         response = await tickets.client.request(method, path, headers=tickets.headers, **kwargs)
         assert response.status_code == 403
@@ -365,11 +394,13 @@ async def test_category_options_are_active_sorted_and_customer_only(tickets):
             Category(name="Hidden", team_id=tickets.team_id, is_active=False),
         ])
         await db.commit()
+
     response = await tickets.client.get("/api/categories", headers=tickets.headers)
     assert response.status_code == 200
     assert [item["name"] for item in response.json()] == ["Account", "Billing"]
     assert all(set(item) == {"id", "name"} for item in response.json())
     assert (await tickets.client.get("/api/categories")).status_code == 401
+
     for role in ("agent", "admin"):
         async with tickets.sessions() as db:
             await db.execute(update(tickets.User).values(role=role))
@@ -379,16 +410,18 @@ async def test_category_options_are_active_sorted_and_customer_only(tickets):
 
 async def test_postgresql_generates_ticket_numbers(backend):
     url = os.environ.get("TICKETPILOT_TICKET_TEST_URL")
+
     if not url:
         pytest.skip("Set TICKETPILOT_TICKET_TEST_URL for isolated PostgreSQL ticket checks")
+
     from app.database import Base
     from app.models.auth_session import AuthSession, RefreshToken
     from app.models.category import Category
     from app.models.revoked_token import RevokedToken
     from app.models.team import Team
     from app.models.ticket import Ticket
-    from app.models.ticket_message import TicketMessage
     from app.models.ticket_event import TicketEvent
+    from app.models.ticket_message import TicketMessage
     from app.models.user import User, UserRole
 
     # Own a random schema, never create/drop tables in the application's public schema.
@@ -405,6 +438,7 @@ async def test_postgresql_generates_ticket_numbers(backend):
             yield db
 
     created = False
+
     try:
         async with control.begin() as connection:
             await connection.execute(text(f'CREATE SCHEMA "{schema}"'))

@@ -25,6 +25,7 @@ export default function TicketWorkflow({ ticket, agentId, onChanged, onRefresh, 
   const pending = useRef(false)
   useEffect(() => {
     active.current = true
+
     return () => { active.current = false }
   }, [])
 
@@ -33,16 +34,20 @@ export default function TicketWorkflow({ ticket, agentId, onChanged, onRefresh, 
     async function load() {
       try {
         const result = await getTicketEvents(ticket.id, PAGE_SIZE + 1, offset)
+
         if (!cancelled) { setEvents(result); setLoadError('') }
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setLoadError(cause instanceof Error ? cause.message : 'Could not load history.')
       } finally {
         if (!cancelled) setIsLoading(false)
       }
     }
     void load()
+
     return () => { cancelled = true }
   }, [ticket.id, ticket.status, ticket.assigned_agent_id, offset, revision, onSessionExpired])
 
@@ -52,21 +57,29 @@ export default function TicketWorkflow({ ticket, agentId, onChanged, onRefresh, 
 
   async function changeStatus(status: 'waiting_on_customer' | 'resolved') {
     if (pending.current) return
+
     pending.current = true
     setIsUpdating(true); setError(''); setNotice('')
+
     try {
       const result = await updateTicketStatus(ticket.id, status)
+
       if (!active.current) return
+
       onChanged(result)
       setNotice(status === 'resolved' ? 'Ticket resolved.' : 'Ticket is waiting on the customer.')
       reload(0)
     } catch (cause) {
       if (!active.current) return
+
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not change status.')
+
       if (cause instanceof AuthError && [403, 409].includes(cause.status)) onRefresh()
     } finally {
       pending.current = false
+
       if (active.current) setIsUpdating(false)
     }
   }

@@ -36,15 +36,20 @@ function App() {
 
     async function restoreSession() {
       const currentCheck = ++check
+
       try {
         // Always validate the saved credentials with the server before showing a profile.
         const restoredUser = await (getStoredTokens() ? getCurrentUser() : Promise.resolve(null))
+
         if (currentCheck !== check) return
+
         setUser(restoredUser)
         setError('')
       } catch (cause) {
         if (currentCheck !== check) return
+
         if (cause instanceof AuthError && [401, 403].includes(cause.status)) clearSession()
+
         setUser(null)
         setError(cause instanceof Error ? cause.message : 'Could not restore your session.')
       } finally {
@@ -53,6 +58,7 @@ function App() {
     }
 
     void restoreSession()
+
     return () => {
       check++ // Ignore responses from an older check or an unmounted component.
     }
@@ -67,6 +73,7 @@ function App() {
   async function handleRegister(data: RegisterData) {
     setAction('register')
     setError('')
+
     try {
       const account = await register(data)
       // Registration creates an account, not tokens. Sign in through /login next.
@@ -82,6 +89,7 @@ function App() {
 
   function showError(cause: unknown) {
     setError(cause instanceof Error ? cause.message : 'Something went wrong. Please try again.')
+
     if (cause instanceof AuthError && [401, 403].includes(cause.status)) {
       clearSession()
       setUser(null)
@@ -92,6 +100,7 @@ function App() {
     setAction('login')
     setError('')
     setNotice('')
+
     try {
       setUser(await login(email, password))
       setSignedInScreen('tickets')
@@ -105,6 +114,7 @@ function App() {
   async function handleRefresh() {
     setAction('refresh')
     setError('')
+
     try {
       setUser(await getCurrentUser())
     } catch (cause) {
@@ -117,6 +127,7 @@ function App() {
   async function handleLogout() {
     setAction('logout')
     setError('')
+
     try {
       await logout()
       setUser(null)

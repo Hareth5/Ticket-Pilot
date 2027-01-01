@@ -17,7 +17,6 @@ class TicketCreate(RequestModel):
 
     subject: NonBlankStr = Field(max_length=255)
     body: NonBlankStr
-    category_id: UUID
 
 
 class TicketUpdate(RequestModel):
@@ -37,22 +36,25 @@ class TicketStatusUpdate(RequestModel):
     status: TicketStatus
 
 
-class TicketResponse(BaseModel):
+class CustomerTicketResponse(BaseModel):
     model_config = {"from_attributes": True}
 
     id: UUID
     number: int
     customer_id: UUID
     assigned_agent_id: UUID | None
-    team_id: UUID
+    team_id: UUID | None
     category_id: UUID | None
     subject: str
     body: str
     status: TicketStatus
     priority: TicketPriority
-    sentiment: TicketSentiment | None
-    ai_summary: str | None
-    ai_status: TicketAIStatus
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None
+
+
+class TicketResponse(CustomerTicketResponse):
+    sentiment: TicketSentiment | None
+    ai_summary: str | None
+    ai_status: TicketAIStatus

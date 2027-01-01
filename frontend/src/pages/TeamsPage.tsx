@@ -25,16 +25,20 @@ export default function TeamsPage({ onSessionExpired }: Props) {
     async function load() {
       try {
         const result = await getAdminTeams()
+
         if (!cancelled) setTeams(result)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setLoadError(cause instanceof Error ? cause.message : 'Could not load teams.')
       } finally {
         if (!cancelled) setIsLoading(false)
       }
     }
     void load()
+
     return () => { cancelled = true }
   }, [retry, onSessionExpired])
 
@@ -43,21 +47,28 @@ export default function TeamsPage({ onSessionExpired }: Props) {
     setName(next?.action === 'rename' ? next.team.name : '')
     setError('')
     setNotice('')
+
     if (next) form.current?.scrollIntoView({ block: 'nearest' })
+
     if (next?.action === 'rename') form.current?.querySelector('input')?.focus()
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     if (pending.current) return
+
     setError('')
     setNotice('')
+
     if (selection?.action !== 'delete' && !name.trim()) {
       setError('Enter a team name.')
       return
     }
+
     pending.current = true
     setIsSaving(true)
+
     try {
       if (selection?.action === 'delete') {
         await deleteTeam(selection.team.id)
@@ -69,10 +80,12 @@ export default function TeamsPage({ onSessionExpired }: Props) {
           .sort((first, second) => first.name.localeCompare(second.name) || first.id.localeCompare(second.id)))
         setNotice(`Team ${saved.name} ${selection ? 'renamed' : 'created'}.`)
       }
+
       setSelection(null)
       setName('')
     } catch (cause) {
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not save the team change.')
     } finally {
       pending.current = false

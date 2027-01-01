@@ -19,16 +19,21 @@ function RegisterPage({ isSubmitting, error, onRegister, onSignIn }: Props) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     if (isSubmitting) return
+
     setValidationError('')
+
     if (!fullName.trim()) {
       setValidationError('Enter your full name.')
       return
     }
+
     if (password !== confirmation) {
       setValidationError('Passwords do not match.')
       return
     }
+
     // Confirmation stays in the browser; the API accepts only these three fields.
     await onRegister({ full_name: fullName, email, password })
   }

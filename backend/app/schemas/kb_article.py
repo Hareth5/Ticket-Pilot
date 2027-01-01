@@ -28,6 +28,7 @@ class KBArticleResponse(BaseModel):
     content: str
     category_id: UUID
     is_published: bool
+    ingestion_status: str
     created_by: UUID
     created_at: datetime
     updated_at: datetime

@@ -12,7 +12,6 @@ from app.models.team import Team
 from app.models.ticket import Ticket, TicketPriority, TicketStatus
 from app.models.user import User, UserRole
 
-
 # Category index, subject and description. No AI calls or generated results.
 EXAMPLES = [
     (0, "Payment declined at checkout", "My card payment was declined twice. Please check whether any charge went through."),

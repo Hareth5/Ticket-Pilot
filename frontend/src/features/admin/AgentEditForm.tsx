@@ -26,15 +26,19 @@ export default function AgentEditForm({ agent, teams, onSaved, onCancel, onSessi
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     if (pending.current) return
+
     setError('')
     const form = new FormData(event.currentTarget)
     const fullName = String(form.get('full_name') ?? '').trim()
     const email = String(form.get('email') ?? '').trim()
+
     if (!fullName || !email || !teamId) {
       setError('Enter a name and email, and choose an existing team.')
       return
     }
+
     const changes: AgentUpdate = {}
     if (fullName !== agent.full_name.trim()) changes.full_name = fullName
     if (email !== agent.email) changes.email = email
@@ -44,12 +48,15 @@ export default function AgentEditForm({ agent, teams, onSaved, onCancel, onSessi
       onCancel()
       return
     }
+
     pending.current = true
     setIsSaving(true)
+
     try {
       onSaved(await updateAgent(agent.id, changes))
     } catch (cause) {
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not update the agent.')
     } finally {
       pending.current = false

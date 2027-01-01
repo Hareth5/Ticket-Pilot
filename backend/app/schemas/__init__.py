@@ -1,6 +1,10 @@
 """Pydantic v2 schemas for TicketPilot's models."""
 
-from app.schemas.ai_feedback import AIFeedbackCreate, AIFeedbackResponse, AIFeedbackUpdate
+from app.schemas.ai_feedback import (
+    AIFeedbackCreate,
+    AIFeedbackResponse,
+    AIFeedbackUpdate,
+)
 from app.schemas.ai_suggestion import (
     AISuggestionCreate,
     AISuggestionResponse,
@@ -23,7 +27,13 @@ from app.schemas.ticket_message import (
     TicketMessageResponse,
     TicketMessageUpdate,
 )
-from app.schemas.user import AdminUserCreate, AdminUserUpdate, UserCreate, UserResponse, UserUpdate
+from app.schemas.user import (
+    AdminUserCreate,
+    AdminUserUpdate,
+    UserCreate,
+    UserResponse,
+    UserUpdate,
+)
 
 __all__ = [
     "AdminUserCreate",

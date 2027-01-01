@@ -1,13 +1,22 @@
 from typing import Annotated, Any, TypeVar, Union
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, SecretStr
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SecretStr,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 
 def reject_null(value: Any) -> Any:
     """Allow omission on partial updates, but reject an explicitly supplied null."""
+
     if value is None:
         raise ValueError("Field cannot be null")
+
     return value
 
 
@@ -15,6 +24,7 @@ def reject_blank(value: str) -> str:
     # Check a trimmed copy, but preserve meaningful spacing in the returned text.
     if not value.strip():
         raise ValueError("Field cannot be empty or contain only whitespace")
+
     return value
 
 

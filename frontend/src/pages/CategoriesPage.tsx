@@ -27,19 +27,24 @@ export default function CategoriesPage({ onSessionExpired }: { onSessionExpired:
     async function load() {
       try {
         const [rows, allTeams, staffed] = await Promise.all([getAdminCategories(), getAdminTeams(), getCategoryTeams()])
+
         if (cancelled) return
+
         setCategories(rows)
         setTeams(allTeams)
         setEligible(staffed)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setLoadError(cause instanceof Error ? cause.message : 'Could not load categories.')
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
     void load()
+
     return () => { cancelled = true }
   }, [retry, onSessionExpired])
 
@@ -55,15 +60,20 @@ export default function CategoriesPage({ onSessionExpired }: { onSessionExpired:
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+
     if (pending.current) return
+
     setError('')
     setNotice('')
+
     if (!name.trim() || !teamId) {
       setError('Enter a category name and select a team.')
       return
     }
+
     pending.current = true
     setSaving(true)
+
     try {
       const data = { name: name.trim(), description: description || null, is_active: isActive }
       const saved = await saveCategory(editing ? data : { ...data, team_id: teamId }, editing?.id)
@@ -73,6 +83,7 @@ export default function CategoriesPage({ onSessionExpired }: { onSessionExpired:
       setNotice(`Category ${saved.name} saved.`)
     } catch (cause) {
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not save category.')
     } finally {
       pending.current = false

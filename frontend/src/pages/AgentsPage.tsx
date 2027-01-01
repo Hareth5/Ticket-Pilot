@@ -31,6 +31,7 @@ export default function AgentsPage({ onSessionExpired }: Props) {
 
   useEffect(() => {
     active.current = true
+
     return () => { active.current = false }
   }, [])
 
@@ -39,16 +40,20 @@ export default function AgentsPage({ onSessionExpired }: Props) {
     async function loadTeams() {
       try {
         const result = await getAdminTeams()
+
         if (!cancelled) setTeams(result)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setLoadError(cause instanceof Error ? cause.message : 'Could not load teams.')
       } finally {
         if (!cancelled) setIsLoading(false)
       }
     }
     void loadTeams()
+
     return () => { cancelled = true }
   }, [retry, onSessionExpired])
 
@@ -57,45 +62,60 @@ export default function AgentsPage({ onSessionExpired }: Props) {
     async function loadAgents() {
       try {
         const result = await getAdminAgents()
+
         if (cancelled) return
+
         const loadedIds = new Set(result.map(agent => agent.id))
         // A creation can finish while the list request is still in flight.
         setAgents(current => [...current.filter(agent => !loadedIds.has(agent.id)), ...result])
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setAgentsError(cause instanceof Error ? cause.message : 'Could not load agents.')
       } finally {
         if (!cancelled) setIsLoadingAgents(false)
       }
     }
     void loadAgents()
+
     return () => { cancelled = true }
   }, [agentsRetry, onSessionExpired])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     if (pending.current) return
+
     setError('')
     setNotice('')
+
     if (!fullName.trim() || !email.trim() || !teamId || password.length < 8 || password.length > 1024) {
       setError('Enter a name, valid email, password of 8–1024 characters, and select a team.')
       return
     }
+
     pending.current = true
     setIsSubmitting(true)
+
     try {
       const agent = await createAgent({ full_name: fullName, email, password, team_id: teamId })
+
       if (!active.current) return
+
       setAgents(current => [agent, ...current.filter(existing => existing.id !== agent.id)])
       setNotice(`Agent ${agent.full_name} (${agent.email}) created. They can now sign in.`)
       setFullName(''); setEmail(''); setPassword(''); setTeamId('')
     } catch (cause) {
       if (!active.current) return
+
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not create the agent.')
     } finally {
       pending.current = false
+
       if (active.current) setIsSubmitting(false)
     }
   }
@@ -111,6 +131,7 @@ export default function AgentsPage({ onSessionExpired }: Props) {
         onSessionExpired={onSessionExpired} onCancel={() => setEditingAgentId(null)}
         onSaved={agent => {
           if (!active.current) return
+
           setAgents(current => current.map(existing => existing.id === agent.id ? agent : existing))
           setEditNotice(`Agent ${agent.full_name} updated.`)
           setEditingAgentId(null)

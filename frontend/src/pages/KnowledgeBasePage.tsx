@@ -27,18 +27,23 @@ export default function KnowledgeBasePage({ onSessionExpired }: { onSessionExpir
     async function load() {
       try {
         const [rows, options] = await Promise.all([listArticles(), getAdminCategories()])
+
         if (cancelled) return
+
         setArticles(rows)
         setCategories(options)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setError(cause instanceof Error ? cause.message : 'Could not load articles.')
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
     void load()
+
     return () => { cancelled = true }
   }, [retry, onSessionExpired])
 
@@ -54,11 +59,14 @@ export default function KnowledgeBasePage({ onSessionExpired }: { onSessionExpir
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+
     if (pending.current) return
+
     pending.current = true
     setSaving(true)
     setError('')
     setNotice('')
+
     try {
       const saved = await saveArticle({ title: title.trim(), content: content.trim(),
         category_id: categoryId, is_published: published }, editing?.id)
@@ -67,6 +75,7 @@ export default function KnowledgeBasePage({ onSessionExpired }: { onSessionExpir
       setNotice(`Article ${saved.title} saved.`)
     } catch (cause) {
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not save article.')
     } finally {
       pending.current = false
@@ -76,17 +85,22 @@ export default function KnowledgeBasePage({ onSessionExpired }: { onSessionExpir
 
   async function remove() {
     if (!deleting || pending.current) return
+
     pending.current = true
     setSaving(true)
     setError('')
+
     try {
       await deleteArticle(deleting.id)
       setArticles(current => current.filter(article => article.id !== deleting.id))
       setNotice(`Article ${deleting.title} deleted.`)
+
       if (editing?.id === deleting.id) select(null)
+
       setDeleting(null)
     } catch (cause) {
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not delete article.')
     } finally {
       pending.current = false
@@ -126,6 +140,8 @@ export default function KnowledgeBasePage({ onSessionExpired }: { onSessionExpir
       {articles.length === 0 ? <p>No articles yet.</p> : articles.map(article => <section key={article.id} className="agent-edit">
         <h2>{article.title}</h2>
         <p>{categories.find(category => category.id === article.category_id)?.name ?? 'Category unavailable'} · {article.is_published ? 'Published' : 'Draft'}</p>
+        <p>Embedding: {article.ingestion_status === 'ready' ? 'Ready' :
+          article.ingestion_status === 'failed' ? 'Failed. Save this article again to retry.' : 'Processing'}</p>
         <p style={{ whiteSpace: 'pre-wrap' }}>{article.content}</p>
         <div className="ticket-form-actions">
           <button className="secondary-button" disabled={saving} onClick={() => select(article)}>Edit</button>

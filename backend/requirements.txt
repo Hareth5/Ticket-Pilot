@@ -4,6 +4,7 @@ SQLAlchemy[asyncio]
 alembic>=1.13,<2
 asyncpg
 pgvector
+sentence-transformers
 pydantic[email]>=2.9,<3
 pydantic-settings
 PyJWT

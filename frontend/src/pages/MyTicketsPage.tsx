@@ -25,16 +25,20 @@ export default function MyTicketsPage({ offset, onPageChange, onOpen, onCreate, 
       try {
         // One extra record tells us whether a next page exists, without a total count.
         const result = await getMyTickets(PAGE_SIZE + 1, offset)
+
         if (!cancelled) setTickets(result)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setError(cause instanceof Error ? cause.message : 'Could not load tickets.')
       } finally {
         if (!cancelled) setIsLoading(false)
       }
     }
     void loadTickets()
+
     return () => { cancelled = true }
   }, [offset, retry, onSessionExpired])
 

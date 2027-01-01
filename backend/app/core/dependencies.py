@@ -6,13 +6,12 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import decode_access_token
 from app.core.refresh_tokens import as_utc, utc_now
+from app.core.security import decode_access_token
 from app.database import get_db
-from app.models.user import User
-from app.models.revoked_token import RevokedToken
 from app.models.auth_session import AuthSession
-
+from app.models.revoked_token import RevokedToken
+from app.models.user import User
 
 # tokenUrl tells OpenAPI/Swagger where a client can obtain an access token.
 # This dependency extracts the Bearer token; get_current_user validates it below.
@@ -24,6 +23,7 @@ async def get_current_user(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     """Extract the Bearer token, validate it, and load the current user."""
+
     try:
         payload = decode_access_token(token)
         # JWT subjects are strings, while the database stores UUID user IDs.

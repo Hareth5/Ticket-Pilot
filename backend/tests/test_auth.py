@@ -10,7 +10,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-
 pytestmark = pytest.mark.anyio
 
 
@@ -28,25 +27,27 @@ async def backend():
         "JWT_SECRET": "authentication-test-secret-only-1234567890-long-enough-for-hmac-sha384",
         "JWT_ALGORITHM": "HS256", "ACCESS_TOKEN_EXPIRE_MINUTES": "60",
         "REFRESH_TOKEN_EXPIRE_DAYS": "7",
-        "CLAUDE_API_KEY": "unused-test-key",
     }):
         from app.core import security
         from app.database import get_db
         from app.main import app
+        from app.models.auth_session import AuthSession, RefreshToken
+        from app.models.revoked_token import RevokedToken
         from app.models.team import Team
         from app.models.user import User, UserRole
-        from app.models.revoked_token import RevokedToken
-        from app.models.auth_session import AuthSession, RefreshToken
 
     engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+
     async with engine.begin() as connection:
         await connection.run_sync(Team.__table__.create)
         await connection.run_sync(User.__table__.create)
         await connection.run_sync(RevokedToken.__table__.create)
         await connection.run_sync(AuthSession.__table__.create)
         await connection.run_sync(RefreshToken.__table__.create)
+
     user_id = UUID("a2345678-1234-5678-1234-567812345678")
+
     async with sessions() as db:
         db.add(User(
             id=user_id, email="customer@example.com", full_name="Test Customer",
@@ -60,6 +61,7 @@ async def backend():
             yield db
 
     app.dependency_overrides[get_db] = override_db
+
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test",
@@ -103,8 +105,10 @@ async def test_validation_errors_combine_fields_without_rejected_inputs(backend)
     assert set(response.json()) == {"detail"}
     detail = response.json()["detail"]
     assert isinstance(detail, str)
+
     for field in ("body.email:", "body.full_name:", "body.password:"):
         assert field in detail
+
     assert "sh0rt" not in detail
     assert "invalid-email" not in detail
 
@@ -129,6 +133,7 @@ async def test_local_http_and_trusted_hosts(backend):
     for host in ("localhost", "127.0.0.1", "test"):
         response = await backend.client.get("/openapi.json", headers={"Host": host})
         assert response.status_code == 200
+
     response = await backend.client.get("/openapi.json", headers={"Host": "untrusted.example"})
     assert response.status_code == 400
 
@@ -148,11 +153,13 @@ async def test_login_refresh_and_me_preserve_the_users_role(backend, role):
             backend.User.id == backend.user_id,
         ).values(role=UserRole(role)))
         await db.commit()
+
     pair = (await login(backend)).json()
     response = await backend.client.post("/api/auth/refresh", json={
         "refresh_token": pair["refresh_token"],
     })
     assert response.status_code == 200
+
     for access_token in (pair["access_token"], response.json()["access_token"]):
         me = await backend.client.get("/api/auth/me", headers={
             "Authorization": f"Bearer {access_token}",
@@ -164,6 +171,7 @@ async def test_login_refresh_and_me_preserve_the_users_role(backend, role):
 @pytest.mark.parametrize("algorithm,wrong_secret", [("HS256", True), ("HS384", False)])
 async def test_access_rejects_wrong_signature_or_algorithm(backend, algorithm, wrong_secret):
     import jwt
+
     from app.config import settings
 
     pair = (await login(backend)).json()
@@ -179,17 +187,21 @@ async def test_access_rejects_wrong_signature_or_algorithm(backend, algorithm, w
 async def test_wrong_password_and_unknown_email_have_same_error(backend):
     wrong = await login(backend, password="wrong-password")
     unknown = await login(backend, username="missing@example.com")
+
     for response in (wrong, unknown):
         assert response.status_code == 401
         assert response.headers["www-authenticate"] == "Bearer"
+
     assert wrong.json() == unknown.json()
 
 
 async def test_inactive_user_cannot_login_or_access_me(backend):
     token = backend.security.create_access_token(str(backend.user_id))
+
     async with backend.sessions() as db:
         await db.execute(update(backend.User).values(is_active=False))
         await db.commit()
+
     assert (await login(backend)).status_code == 403
     response = await backend.client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 403
@@ -218,6 +230,7 @@ async def test_invalid_expired_and_deleted_user_tokens_rejected(backend):
     expired = backend.security.create_access_token(str(backend.user_id), timedelta(seconds=-1))
     missing_user = backend.security.create_access_token("b2345678-1234-5678-1234-567812345678")
     invalid_subject = backend.security.create_access_token("not-a-uuid")
+
     for token in ("invalid-token", expired, missing_user, invalid_subject):
         response = await backend.client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
         assert response.status_code == 401
@@ -226,8 +239,10 @@ async def test_invalid_expired_and_deleted_user_tokens_rejected(backend):
 
 async def test_openapi_login_contract(backend):
     schema = (await backend.client.get("/openapi.json")).json()
+
     for path in ("/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/auth/me", "/api/auth/logout", "/health"):
         assert path in schema["paths"]
+
     flow = schema["components"]["securitySchemes"]["OAuth2PasswordBearer"]
     assert flow["flows"]["password"]["tokenUrl"] == "/api/auth/login"
 
@@ -244,10 +259,12 @@ async def test_register_customer_then_login(backend):
     assert result["team_id"] is None
     assert result["is_active"] is True
     assert "password" not in result and "password_hash" not in result
+
     async with backend.sessions() as db:
         user = await db.scalar(select(backend.User).where(backend.User.email == result["email"]))
         assert user.password_hash.startswith("$argon2id$")
         assert user.password_hash != "new-password-123"
+
     assert (await login(backend, username="NEW.CUSTOMER@EXAMPLE.COM", password="new-password-123")).status_code == 200
 
 
@@ -284,14 +301,18 @@ async def test_existing_argon2id_hash_is_verified_without_modification(backend):
     legacy_hash = Argon2Hasher(
         type=Type.ID, time_cost=1, memory_cost=8192, parallelism=1,
     ).hash("legacy-password")
+
     async with backend.sessions() as db:
         await db.execute(update(backend.User).values(password_hash=legacy_hash))
         await db.commit()
+
     assert (await login(backend, password="legacy-password")).status_code == 200
+
     async with backend.sessions() as db:
         user = await db.get(backend.User, backend.user_id)
         assert user.password_hash.startswith("$argon2id$")
         assert user.password_hash == legacy_hash
+
     assert (await login(backend, password="legacy-password")).status_code == 200
 
 
@@ -299,6 +320,7 @@ async def test_unrecognized_stored_password_hash_is_rejected(backend):
     async with backend.sessions() as db:
         await db.execute(update(backend.User).values(password_hash="unsupported-password-hash"))
         await db.commit()
+
     assert (await login(backend)).status_code == 401
 
 
@@ -367,10 +389,12 @@ async def test_logout_persists_revocation_in_database(backend):
     token = (await login(backend)).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     assert (await backend.client.post("/api/auth/logout", headers=headers)).status_code == 204
+
     async with backend.sessions() as db:
         records = list((await db.scalars(select(RevokedToken))).all())
         assert len(records) == 1
         assert str(records[0].token_id) == backend.security.decode_access_token(token)["jti"]
+
     # A fresh client and request-scoped DB session must still reject the token.
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=backend.app), base_url="http://test") as client:
         assert (await client.get("/api/auth/me", headers=headers)).status_code == 401
@@ -379,14 +403,17 @@ async def test_logout_persists_revocation_in_database(backend):
 async def test_logout_requires_valid_unexpired_token(backend):
     assert (await backend.client.post("/api/auth/logout")).status_code == 401
     expired = backend.security.create_access_token(str(backend.user_id), timedelta(seconds=-1))
+
     for token in ("invalid-token", expired):
         assert (await backend.client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})).status_code == 401
 
 
 async def test_logout_handles_expiry_between_validation_steps(backend):
     token = (await login(backend)).json()["access_token"]
+
     with patch("app.routers.auth.decode_access_token", side_effect=ValueError("Invalid or expired token")):
         response = await backend.client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
+
     assert response.status_code == 401
 
 
@@ -419,6 +446,7 @@ async def test_login_issues_seven_day_hashed_refresh_token(backend):
     assert len(result["refresh_token"]) == 64
     payload = backend.security.decode_access_token(result["access_token"])
     assert payload["exp"] - payload["iat"] == 3600
+
     async with backend.sessions() as db:
         session = await db.get(AuthSession, UUID(payload["sid"]))
         assert session.user_id == backend.user_id
@@ -443,9 +471,11 @@ async def test_refresh_rotates_tokens_without_extending_absolute_expiry(backend)
     assert second["refresh_token"] != first["refresh_token"]
     assert second["refresh_expires_at"] == first["refresh_expires_at"]
     assert backend.security.decode_access_token(second["access_token"])["sid"] == backend.security.decode_access_token(first["access_token"])["sid"]
+
     async with backend.sessions() as db:
         consumed = await db.get(RefreshToken, hash_refresh_token(first["refresh_token"]))
         assert consumed.used_at is not None
+
     assert (await backend.client.get("/api/auth/me", headers={
         "Authorization": f"Bearer {second['access_token']}",
     })).status_code == 200
@@ -468,10 +498,12 @@ async def test_reusing_refresh_token_revokes_its_entire_login_but_not_other_logi
     rotated = (await refresh(backend, first["refresh_token"])).json()
     assert (await refresh(backend, first["refresh_token"])).status_code == 401
     assert (await refresh(backend, rotated["refresh_token"])).status_code == 401
+
     for pair in (first, rotated):
         assert (await backend.client.get("/api/auth/me", headers={
             "Authorization": f"Bearer {pair['access_token']}",
         })).status_code == 401
+
     assert (await refresh(backend, independent["refresh_token"])).status_code == 200
 
 
@@ -482,6 +514,7 @@ async def test_logout_revokes_rotated_and_original_session_tokens(backend):
     assert (await backend.client.post("/api/auth/logout", headers={
         "Authorization": f"Bearer {original['access_token']}",
     })).status_code == 204
+
     for pair in (original, rotated):
         assert (await refresh(backend, pair["refresh_token"])).status_code == 401
         assert (await backend.client.get("/api/auth/me", headers={
@@ -495,11 +528,14 @@ async def test_refresh_expiration_boundary_and_access_session_expiry(backend):
 
     pair = (await login(backend)).json()
     expiry = utc_now()
+
     async with backend.sessions() as db:
         await db.execute(update(AuthSession).values(expires_at=expiry))
         await db.commit()
+
     with patch("app.core.refresh_tokens.utc_now", return_value=expiry):
         assert (await refresh(backend, pair["refresh_token"])).status_code == 401
+
     assert (await backend.client.get("/api/auth/me", headers={
         "Authorization": f"Bearer {pair['access_token']}",
     })).status_code == 401
@@ -510,9 +546,11 @@ async def test_refresh_access_lifetime_cannot_exceed_remaining_session_time(back
 
     pair = (await login(backend)).json()
     expiry = datetime.now(UTC) + timedelta(minutes=2)
+
     async with backend.sessions() as db:
         await db.execute(update(AuthSession).values(expires_at=expiry))
         await db.commit()
+
     response = await refresh(backend, pair["refresh_token"])
     assert response.status_code == 200
     payload = backend.security.decode_access_token(response.json()["access_token"])
@@ -522,13 +560,17 @@ async def test_refresh_access_lifetime_cannot_exceed_remaining_session_time(back
 
 async def test_disabled_user_cannot_refresh_and_session_stays_revoked_after_reactivation(backend):
     pair = (await login(backend)).json()
+
     async with backend.sessions() as db:
         await db.execute(update(backend.User).values(is_active=False))
         await db.commit()
+
     assert (await refresh(backend, pair["refresh_token"])).status_code == 403
+
     async with backend.sessions() as db:
         await db.execute(update(backend.User).values(is_active=True))
         await db.commit()
+
     assert (await refresh(backend, pair["refresh_token"])).status_code == 401
 
 
@@ -536,9 +578,11 @@ async def test_deleted_user_cannot_refresh(backend):
     from sqlalchemy import delete
 
     pair = (await login(backend)).json()
+
     async with backend.sessions() as db:
         await db.execute(delete(backend.User).where(backend.User.id == backend.user_id))
         await db.commit()
+
     assert (await refresh(backend, pair["refresh_token"])).status_code == 401
 
 
@@ -561,8 +605,10 @@ async def test_refresh_rejects_invalid_request_shapes(backend, body):
 
 async def test_refresh_persists_across_clients_and_sessions(backend):
     pair = (await login(backend)).json()
+
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=backend.app), base_url="http://test") as client:
         response = await client.post("/api/auth/refresh", json={"refresh_token": pair["refresh_token"]})
+
     assert response.status_code == 200
 
 
@@ -580,17 +626,21 @@ async def test_unknown_and_malformed_refresh_values_fail_safely(backend, raw):
 
 async def test_invalid_or_mismatched_access_session_ids_are_rejected(backend):
     from uuid import uuid4
+
     from app.models.auth_session import AuthSession
 
     pair = (await login(backend)).json()
     session_id = UUID(backend.security.decode_access_token(pair["access_token"])["sid"])
+
     for sid in ("not-a-uuid", str(uuid4())):
         bad = backend.security.create_access_token(str(backend.user_id), session_id=sid)
         assert (await backend.client.get("/api/auth/me", headers={"Authorization": f"Bearer {bad}"})).status_code == 401
+
     async with backend.sessions() as db:
         # Simulate an inconsistent session owner in SQLite's isolated test DB.
         await db.execute(update(AuthSession).where(AuthSession.id == session_id).values(user_id=uuid4()))
         await db.commit()
+
     assert (await backend.client.get("/api/auth/me", headers={
         "Authorization": f"Bearer {pair['access_token']}",
     })).status_code == 401

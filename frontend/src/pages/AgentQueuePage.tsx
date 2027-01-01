@@ -30,16 +30,20 @@ export default function AgentQueuePage({ offset, status, priority, onPageChange,
     async function loadQueue() {
       try {
         const result = await getTeamTickets(PAGE_SIZE + 1, offset, status, priority)
+
         if (!cancelled) setTickets(result)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setError(cause instanceof Error ? cause.message : 'Could not load the team queue.')
       } finally {
         if (!cancelled) setIsLoading(false)
       }
     }
     void loadQueue()
+
     return () => { cancelled = true }
   }, [offset, status, priority, refresh, onSessionExpired])
 

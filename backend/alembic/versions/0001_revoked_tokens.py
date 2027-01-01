@@ -1,7 +1,7 @@
 """Adopt the existing logout table, or create it on a fresh database."""
-from alembic import op
 import sqlalchemy as sa
 
+from alembic import op
 
 revision = "0001_revoked_tokens"
 down_revision = None

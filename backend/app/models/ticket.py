@@ -2,12 +2,12 @@ from datetime import datetime
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum as SQLEnum, ForeignKey, Integer, Sequence, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, Sequence, String, Text, func
+from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-
 
 # PostgreSQL assigns readable ticket numbers separately from the UUID identifier.
 ticket_number_sequence = Sequence("tickets_number_seq", metadata=Base.metadata)
@@ -50,7 +50,7 @@ class Ticket(Base):
     customer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
     # NULL means the ticket has not been assigned to an agent yet.
     assigned_agent_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.id"), nullable=False)
+    team_id: Mapped[UUID | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     category_id: Mapped[UUID | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
@@ -66,7 +66,7 @@ class Ticket(Base):
 
     customer: Mapped["User"] = relationship(back_populates="customer_tickets", foreign_keys=[customer_id])
     assigned_agent: Mapped["User | None"] = relationship(back_populates="assigned_tickets", foreign_keys=[assigned_agent_id])
-    team: Mapped["Team"] = relationship(back_populates="tickets")
+    team: Mapped["Team | None"] = relationship(back_populates="tickets")
     category: Mapped["Category | None"] = relationship(back_populates="tickets")
     # delete-orphan removes detached children; passive_deletes lets PostgreSQL
     # cascade ticket deletion without first loading every child into Python.

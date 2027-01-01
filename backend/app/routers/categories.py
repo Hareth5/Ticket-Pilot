@@ -10,7 +10,6 @@ from app.models.user import User
 from app.routers.tickets import get_current_customer
 from app.schemas.category import CategoryOption
 
-
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 
 
@@ -26,4 +25,5 @@ async def list_active_categories(
         .where(Category.is_active.is_(True))
         .order_by(Category.name, Category.id)
     )
+
     return result.mappings().all()

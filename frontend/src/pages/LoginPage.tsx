@@ -16,6 +16,7 @@ function LoginPage({ isSubmitting, error, notice, initialEmail, onLogin, onRegis
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     if (!isSubmitting) await onLogin(email, password)
   }
 

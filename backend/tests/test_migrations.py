@@ -6,14 +6,14 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from alembic import command
-from alembic.config import Config
 import pytest
+from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from alembic import command
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def alembic_config(url, output=None):
     config = Config(str(ROOT / "alembic.ini"), output_buffer=output)
     config.attributes["database_url"] = url
+
     return config
 
 
@@ -28,7 +29,7 @@ def alembic_config(url, output=None):
 def migration_settings():
     with patch.dict("os.environ", {
         "DEBUG": "false", "DATABASE_URL": "sqlite+aiosqlite://",
-        "JWT_SECRET": "migration-tests-only-secret-1234567890", "CLAUDE_API_KEY": "unused",
+        "JWT_SECRET": "migration-tests-only-secret-1234567890",
     }):
         yield
 
@@ -36,14 +37,17 @@ def migration_settings():
 @pytest.fixture
 def temporary_database():
     control_url = os.environ.get("TICKETPILOT_MIGRATION_TEST_URL")
+
     if not control_url:
         pytest.skip("Set TICKETPILOT_MIGRATION_TEST_URL to run local PostgreSQL migration tests")
+
     # Never reset the configured database: own a new, randomly named database.
     name = "ticketpilot_migration_test_" + uuid4().hex
     url = make_url(control_url)
 
     async def administer(statement):
         engine = create_async_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool, hide_parameters=True)
+
         try:
             async with engine.connect() as connection:
                 await connection.execute(text(statement))
@@ -52,6 +56,7 @@ def temporary_database():
 
     asyncio.run(administer(f'CREATE DATABASE "{name}"'))
     test_url = url.set(database=name)
+
     try:
         yield test_url, alembic_config(test_url)
     finally:
@@ -78,6 +83,7 @@ def test_fresh_database_upgrade_downgrade_and_model_alignment(temporary_database
 
     async def verify_schema_and_vector():
         engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+
         try:
             async with engine.begin() as connection:
                 tables = set((await connection.execute(text(
@@ -106,6 +112,7 @@ def test_existing_logout_records_survive_migration(temporary_database):
 
     async def create_legacy_table():
         engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+
         try:
             async with engine.begin() as connection:
                 await connection.execute(text(
@@ -126,6 +133,7 @@ def test_existing_logout_records_survive_migration(temporary_database):
 
     async def check_record():
         engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+
         try:
             async with engine.connect() as connection:
                 assert await connection.scalar(text(
@@ -146,7 +154,12 @@ def test_refresh_rotation_and_logout_are_atomic_across_workers(temporary_databas
         from fastapi import HTTPException
         from sqlalchemy import delete, select
         from sqlalchemy.ext.asyncio import async_sessionmaker
-        from app.core.refresh_tokens import create_login_tokens, revoke_login_session, rotate_refresh_token
+
+        from app.core.refresh_tokens import (
+            create_login_tokens,
+            revoke_login_session,
+            rotate_refresh_token,
+        )
         from app.core.security import decode_access_token
         from app.models.auth_session import AuthSession, RefreshToken
         from app.models.user import User, UserRole
@@ -155,6 +168,7 @@ def test_refresh_rotation_and_logout_are_atomic_across_workers(temporary_databas
         engines = [create_async_engine(url, hide_parameters=True) for _ in range(2)]
         sessions = [async_sessionmaker(engine, expire_on_commit=False) for engine in engines]
         user_id = uuid4()
+
         try:
             async with sessions[0]() as db:
                 db.add(User(

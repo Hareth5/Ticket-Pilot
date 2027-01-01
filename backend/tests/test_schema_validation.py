@@ -30,7 +30,7 @@ class SchemaValidationTests(unittest.TestCase):
             }),
             ("team", "Team", {"name": "Support"}),
             ("ticket", "Ticket", {
-                "subject": "Help", "body": "Ticket content", "category_id": uid,
+                "subject": "Help", "body": "Ticket content",
             }),
             ("ticket_event", "TicketEvent", {"ticket_id": uid, "event_type": "created"}),
             ("ticket_message", "TicketMessage", {
@@ -42,11 +42,11 @@ class SchemaValidationTests(unittest.TestCase):
             }),
         )
         cls.cases = []
+
         with patch.dict("os.environ", {
             "DEBUG": "false",
             "DATABASE_URL": "sqlite+aiosqlite://",
             "JWT_SECRET": "schema-test-secret-only-1234567890123456",
-            "CLAUDE_API_KEY": "unused-test-key",
         }):
             for module_name, name, valid_create in cases:
                 model = getattr(import_module(f"app.models.{module_name}"), name)
@@ -95,6 +95,7 @@ class SchemaValidationTests(unittest.TestCase):
             "KBChunk": {"chunk_index": 0},
             "AISuggestion": {"output": {}},
         }
+
         for model, _, update, _ in self.cases:
             if model.__name__ in values:
                 with self.subTest(schema=update.__name__):
@@ -106,8 +107,10 @@ class SchemaValidationTests(unittest.TestCase):
             case for case in self.cases if case[0].__name__ == "User"
         )
         without_name = {key: value for key, value in valid_data.items() if key != "full_name"}
+
         with self.assertRaises(ValidationError):
             create.model_validate(without_name)
+
         self.assertEqual(update().model_dump(exclude_unset=True), {})
         self.assertEqual(
             update(full_name="Updated Name").model_dump(exclude_unset=True),
@@ -150,6 +153,7 @@ class SchemaValidationTests(unittest.TestCase):
             "TicketEvent": ("event_type",), "TicketMessage": ("body",),
             "User": ("full_name",),
         }
+
         for model, create, update, valid_data in self.cases:
             for field in text_fields.get(model.__name__, ()):
                 for value in ("", " \t\n "):
@@ -184,6 +188,7 @@ class SchemaValidationTests(unittest.TestCase):
             "KBArticle": {"created_by": None},
             "AIFeedback": {"agent_id": None, "suggestion_id": None},
         }
+
         for model, create, _, valid_data in self.cases:
             for field, value in forbidden.get(model.__name__, {}).items():
                 with self.subTest(schema=create.__name__, field=field):
@@ -191,14 +196,19 @@ class SchemaValidationTests(unittest.TestCase):
                         create.model_validate({**valid_data, field: value})
 
     def test_admin_and_agent_schemas_keep_their_explicit_fields(self):
+        from app.schemas.ticket_message import (
+            AgentTicketMessageCreate,
+            AgentTicketMessageUpdate,
+        )
         from app.schemas.user import AdminUserUpdate, UserUpdate
-        from app.schemas.ticket_message import AgentTicketMessageCreate, AgentTicketMessageUpdate
         self.assertEqual(AdminUserUpdate(role="agent").model_dump(exclude_unset=True), {"role": "agent"})
         self.assertFalse(AdminUserUpdate(is_active=False).is_active)
         self.assertTrue(AgentTicketMessageCreate(body="Agent note", is_internal_note=True).is_internal_note)
         self.assertFalse(AgentTicketMessageUpdate(is_internal_note=False).is_internal_note)
+
         with self.assertRaises(ValidationError):
             UserUpdate(role="admin")
+
         with self.assertRaises(ValidationError):
             AdminUserUpdate(role=None)
 
@@ -206,12 +216,15 @@ class SchemaValidationTests(unittest.TestCase):
         from app.schemas.user import AdminUserCreate
 
         data = {"email": "agent@example.com", "full_name": "Agent", "password": "correct-password", "role": "agent"}
+
         for fields in ({}, {"team_id": None}):
             with self.subTest(fields=fields):
                 with self.assertRaises(ValidationError):
                     AdminUserCreate(**data, **fields)
+
         team_id = "a2345678-1234-5678-1234-567812345678"
         self.assertEqual(str(AdminUserCreate(**data, team_id=team_id).team_id), team_id)
+
         for role in ("customer", "admin"):
             self.assertIsNone(AdminUserCreate(**{**data, "role": role}).team_id)
 

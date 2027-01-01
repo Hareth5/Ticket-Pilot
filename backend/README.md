@@ -1,5 +1,10 @@
 # TicketPilot backend
 
+For a fresh installation, follow the current [root setup guide](../README.md).
+The older endpoint notes below include historical workflow descriptions;
+customer-selected categories have been replaced by background AI classification.
+The migration history now runs through `0006_pending_ticket_team`.
+
 Requires Python 3.11 or later. Install runtime dependencies with
 `python -m pip install -r requirements.txt`, configure `backend/.env` using
 `.env.example`, then run `python -m uvicorn app.main:app --reload` from this

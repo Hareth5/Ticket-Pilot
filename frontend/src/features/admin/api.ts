@@ -33,6 +33,7 @@ export async function saveTeam(name: string, id?: string): Promise<TeamOption> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
   })
+
   return response.json()
 }
 
@@ -50,6 +51,7 @@ export async function createAgent(data: AgentCreate): Promise<User> {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...data, email: data.email.trim() }),
   })
+
   return response.json()
 }
 
@@ -59,5 +61,6 @@ export async function updateAgent(id: string, data: AgentUpdate): Promise<User> 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   })
+
   return response.json()
 }

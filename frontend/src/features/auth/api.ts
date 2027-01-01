@@ -20,9 +20,12 @@ export function clearSession() {
 
 export function getStoredTokens(): TokenPair | null {
   const stored = localStorage.getItem(TOKEN_STORAGE_KEY)
+
   if (!stored) return null
+
   try {
     const value = JSON.parse(stored)
+
     if (value && typeof value.access_token === 'string' && typeof value.refresh_token === 'string'
       && typeof value.refresh_expires_at === 'string' && value.token_type === 'bearer') {
       return value as TokenPair
@@ -30,7 +33,9 @@ export function getStoredTokens(): TokenPair | null {
   } catch {
     // Discard malformed saved data instead of breaking the login screen.
   }
+
   clearSession()
+
   return null
 }
 
@@ -40,6 +45,7 @@ function saveTokens(tokens: TokenPair) {
 
 async function request(path: string, options: RequestInit = {}): Promise<Response> {
   let response: Response
+
   try {
     response = await fetch(`${API_URL}/api${path}`, { ...options, cache: 'no-store' })
   } catch {
@@ -55,6 +61,7 @@ async function request(path: string, options: RequestInit = {}): Promise<Respons
         : 'The server could not complete the request. Please try again.'
     throw new AuthError(response.status, message)
   }
+
   return response
 }
 
@@ -63,9 +70,12 @@ async function refreshAccessToken(expiredAccessToken: string): Promise<void> {
   if (!refreshPromise) {
     const renew = async () => {
       const current = getStoredTokens()
+
       if (!current) throw new AuthError(401, 'Please sign in again.')
+
       // Another request may already have refreshed while we waited.
       if (current.access_token !== expiredAccessToken) return
+
       try {
         const response = await request('/auth/refresh', {
           method: 'POST',
@@ -73,6 +83,7 @@ async function refreshAccessToken(expiredAccessToken: string): Promise<void> {
           body: JSON.stringify({ refresh_token: current.refresh_token }),
         })
         const replacement = await response.json() as TokenPair
+
         // Do not restore credentials if logout or another login happened meanwhile.
         if (getStoredTokens()?.refresh_token === current.refresh_token) saveTokens(replacement)
       } catch {
@@ -83,12 +94,15 @@ async function refreshAccessToken(expiredAccessToken: string): Promise<void> {
     }
     refreshPromise = renew().finally(() => { refreshPromise = null })
   }
+
   await refreshPromise
 }
 
 export async function authenticatedRequest(path: string, options: RequestInit = {}): Promise<Response> {
   const tokens = getStoredTokens()
+
   if (!tokens) throw new AuthError(401, 'Please sign in again.')
+
   const accessToken = tokens.access_token
   const headers = new Headers(options.headers)
   headers.set('Authorization', `Bearer ${accessToken}`)
@@ -105,7 +119,9 @@ export async function authenticatedRequest(path: string, options: RequestInit = 
   // Another request may already have replaced this access token.
   await refreshAccessToken(accessToken)
   const latest = getStoredTokens()
+
   if (!latest) throw new AuthError(401, 'Please sign in again.')
+
   headers.set('Authorization', `Bearer ${latest.access_token}`)
 
   // Retry once only. A 403 or network failure never starts this refresh flow.
@@ -121,6 +137,7 @@ export async function register(data: RegisterData): Promise<User> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...data, email: data.email.trim() }),
   })
+
   return response.json() as Promise<User>
 }
 
@@ -130,8 +147,10 @@ export async function login(email: string, password: string): Promise<User> {
     // FastAPI's login endpoint expects form fields, with email named username.
     body: new URLSearchParams({ username: email.trim(), password }),
   })
+
   try {
     saveTokens(await response.json() as TokenPair)
+
     return await getCurrentUser()
   } catch (error) {
     clearSession()
@@ -141,6 +160,7 @@ export async function login(email: string, password: string): Promise<User> {
 
 export async function getCurrentUser(): Promise<User> {
   const response = await authenticatedRequest('/auth/me')
+
   return response.json() as Promise<User>
 }
 
@@ -151,6 +171,7 @@ export async function logout(): Promise<void> {
     // Already invalid credentials cannot keep the user signed in locally.
     if (!(error instanceof AuthError) || ![401, 403].includes(error.status)) throw error
   }
+
   clearSession()
   // Logout returns 204: there is no JSON body to parse.
 }

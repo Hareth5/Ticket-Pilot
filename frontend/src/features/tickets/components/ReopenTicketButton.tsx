@@ -18,28 +18,37 @@ export default function ReopenTicketButton({ ticket, onReopened, onRefresh, onSe
   const pending = useRef(false)
   useEffect(() => {
     active.current = true
+
     return () => { active.current = false }
   }, [])
 
   async function reopen() {
     if (pending.current) return
+
     pending.current = true
     setIsReopening(true); setError('')
+
     try {
       const result = await updateTicketStatus(ticket.id, 'in_progress')
+
       if (active.current) onReopened(result)
     } catch (cause) {
       if (!active.current) return
+
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setError(cause instanceof Error ? cause.message : 'Could not reopen this ticket.')
+
       if (cause instanceof AuthError && [403, 409].includes(cause.status)) onRefresh()
     } finally {
       pending.current = false
+
       if (active.current) setIsReopening(false)
     }
   }
 
   if (ticket.status !== 'resolved') return null
+
   return <div className="ticket-claim">
     {!confirming ? <button type="button" className="secondary-button" onClick={() => setConfirming(true)}>Reopen ticket</button> : (
       <div role="group" aria-label="Confirm ticket reopening">

@@ -1,5 +1,5 @@
-from typing import Annotated
 from datetime import UTC, datetime
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -9,17 +9,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from app.core.security import decode_access_token, hash_password, verify_password
 from app.core.dependencies import get_current_user, oauth2_scheme
-from app.core.refresh_tokens import create_login_tokens, revoke_login_session, rotate_refresh_token
+from app.core.refresh_tokens import (
+    create_login_tokens,
+    revoke_login_session,
+    rotate_refresh_token,
+)
+from app.core.security import decode_access_token, hash_password, verify_password
 from app.database import get_db
-from app.models.user import User, UserRole
 from app.models.revoked_token import RevokedToken
+from app.models.user import User, UserRole
 from app.schemas.auth import RefreshRequest, RegisterRequest, Token
 from app.schemas.user import UserResponse
 
-
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
 # Do the same expensive password check for unknown emails to reduce timing clues.
 _dummy_password_hash = hash_password("ticketpilot-dummy-password")
 
@@ -44,6 +48,7 @@ async def register(
         is_active=True,
     )
     db.add(user)
+
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -54,13 +59,16 @@ async def register(
         existing = await db.scalar(select(User.id).where(func.lower(User.email) == body.email))
         if existing is not None:
             raise HTTPException(status_code=409, detail="Email is already registered") from exc
+
         raise
+
     # Load database-generated fields, such as created_at, for the response.
     await db.refresh(user)
+
     return user
 
 @router.post("/login", response_model=Token)
-async def login(    
+async def login(
     response: Response,
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -89,6 +97,7 @@ async def login(
     # Tell clients and proxies not to cache the response containing the token.
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
+
     return await create_login_tokens(db, user.id)
 
 
@@ -101,6 +110,7 @@ async def refresh(
     """Exchange a one-use refresh token for a replacement token pair."""
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
+
     return await rotate_refresh_token(db, body.refresh_token.get_secret_value())
 
 
@@ -125,13 +135,16 @@ async def logout(
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+
     token_id = UUID(payload["jti"])
     if "sid" in payload:
         await revoke_login_session(db, UUID(payload["sid"]), user.id)
+
     db.add(RevokedToken(
         token_id=token_id,
         expires_at=datetime.fromtimestamp(payload["exp"], tz=UTC),
     ))
+
     try:
         await db.commit()
     except IntegrityError:
@@ -139,5 +152,6 @@ async def logout(
         await db.rollback()
         if await db.get(RevokedToken, token_id) is None:
             raise
+
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

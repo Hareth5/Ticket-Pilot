@@ -8,17 +8,18 @@ from pwdlib.exceptions import UnknownHashError
 
 from app.config import settings
 
-
 # pwdlib's recommended hasher creates Argon2id hashes with a random salt.
 password_hash = PasswordHash.recommended()
 
 def hash_password(password: str) -> str:
     """Hash a plaintext password before storing it in the database."""
+
     return password_hash.hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Check whether a plaintext password matches a stored hash."""
+
     try:
         return password_hash.verify(plain_password, hashed_password)
     except (UnknownHashError, ValueError):
@@ -59,6 +60,7 @@ def create_access_token(
 
 def decode_access_token(token: str) -> dict:
     """Decode and validate a JWT access token."""
+
     try:
         return jwt.decode(
             token,

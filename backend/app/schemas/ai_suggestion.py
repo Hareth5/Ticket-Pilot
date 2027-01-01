@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field
 
 from app.schemas.validators import NonBlankStr, Omittable, RequestModel
 
-
 SuggestionKind = Literal["classification", "draft_reply"]
 
 

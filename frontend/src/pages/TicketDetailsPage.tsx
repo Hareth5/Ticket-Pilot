@@ -33,10 +33,13 @@ export default function TicketDetailsPage({ ticketId, justCreated, onBack, onSes
     async function loadTicket() {
       try {
         const result = await getTicket(ticketId)
+
         if (!cancelled) setTicket(result)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setError(cause instanceof AuthError && cause.status === 404
           ? 'This ticket was not found or is not available to your account.'
           : cause instanceof Error ? cause.message : 'Could not load this ticket.')
@@ -45,23 +48,29 @@ export default function TicketDetailsPage({ ticketId, justCreated, onBack, onSes
       }
     }
     void loadTicket()
+
     return () => { cancelled = true }
   }, [ticketId, retry, onSessionExpired])
 
   useEffect(() => {
     if (activityRevision === 0) return
+
     let cancelled = false
     async function reloadDetails() {
       try {
         const result = await getTicket(ticketId)
+
         if (!cancelled) { setTicket(result); setActivityError('') }
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setActivityError('Could not refresh ticket details.')
       }
     }
     void reloadDetails()
+
     return () => { cancelled = true }
   }, [activityRevision, ticketId, onSessionExpired])
 

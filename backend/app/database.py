@@ -5,7 +5,6 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.config import settings
 
-
 # Create an asynchronous PostgreSQL engine.
 engine = create_async_engine(
     settings.DATABASE_URL,

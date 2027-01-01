@@ -44,6 +44,7 @@ class AdminUserCreate(UserCreate):
     def require_agent_team(self) -> "AdminUserCreate":
         if self.role == UserRole.AGENT and self.team_id is None:
             raise ValueError("A team is required when creating an agent")
+
         return self
 
 

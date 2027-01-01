@@ -6,7 +6,6 @@ Revises: 0003_refresh_tokens
 
 from alembic import op
 
-
 revision = "0004_remove_optional_indexes"
 down_revision = "0003_refresh_tokens"
 branch_labels = None

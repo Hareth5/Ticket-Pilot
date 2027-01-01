@@ -12,6 +12,7 @@ type Stats = {
 function duration(seconds: number | null) {
   if (seconds === null) return 'No completed data'
   if (seconds < 3600) return `${Math.round(seconds / 60)} min`
+
   return `${(seconds / 3600).toFixed(1)} hours`
 }
 
@@ -27,16 +28,20 @@ export default function AdminStatsPage({ onSessionExpired }: { onSessionExpired:
       try {
         const response = await authenticatedRequest('/admin/stats')
         const result = await response.json() as Stats
+
         if (!cancelled) setStats(result)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setError(cause instanceof Error ? cause.message : 'Could not load statistics.')
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
     void load()
+
     return () => { cancelled = true }
   }, [retry, onSessionExpired])
 

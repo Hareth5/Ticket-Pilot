@@ -30,6 +30,7 @@ export default function TicketConversation({ ticketId, status, isAgent, onSessio
 
   useEffect(() => {
     active.current = true
+
     return () => { active.current = false }
   }, [])
 
@@ -38,16 +39,20 @@ export default function TicketConversation({ ticketId, status, isAgent, onSessio
     async function loadMessages() {
       try {
         const result = await getTicketMessages(ticketId, PAGE_SIZE + 1, offset)
+
         if (!cancelled) setMessages(result)
       } catch (cause) {
         if (cancelled) return
+
         if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
         setLoadError(cause instanceof Error ? cause.message : 'Could not load the conversation.')
       } finally {
         if (!cancelled) setIsLoading(false)
       }
     }
     void loadMessages()
+
     return () => { cancelled = true }
   }, [ticketId, offset, revision, onSessionExpired])
 
@@ -60,30 +65,41 @@ export default function TicketConversation({ ticketId, status, isAgent, onSessio
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     if (sending.current || isReadOnly) return
+
     setSendError('')
     setNotice('')
+
     if (!body.trim()) {
       setSendError('Enter a message before sending.')
       return
     }
+
     sending.current = true
     setIsSending(true)
+
     try {
       await sendTicketMessage(ticketId, isAgent ? { body, is_internal_note: isInternalNote } : { body })
+
       if (!active.current) return
+
       setBody('')
       setNotice(isAgent && isInternalNote ? 'Internal note added.' : 'Reply sent.')
       reload(0)
       onMessageSent()
     } catch (cause) {
       if (!active.current) return
+
       if (cause instanceof AuthError && cause.status === 401) onSessionExpired(cause)
+
       setSendError(cause instanceof Error ? cause.message : 'Could not send this message.')
+
       // A rejected status may be newer than the details currently on screen.
       if (cause instanceof AuthError && cause.status === 409) onMessageSent()
     } finally {
       sending.current = false
+
       if (active.current) setIsSending(false)
     }
   }

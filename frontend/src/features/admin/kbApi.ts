@@ -6,6 +6,7 @@ export type Article = {
   content: string
   category_id: string
   is_published: boolean
+  ingestion_status: 'pending' | 'ready' | 'failed'
   created_by: string
   created_at: string
   updated_at: string
